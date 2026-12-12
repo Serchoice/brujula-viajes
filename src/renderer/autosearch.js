@@ -23,7 +23,7 @@ function panelAuto(tab) {
       <div class="campo"><label class="titulo">💶 Precio máx. por noche (€)</label><input type="number" min="0" step="5" name="max" value="${f.max || ''}" placeholder="Sin límite"></div>
       <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="campo"><label class="titulo">Servicios</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
+      <div class="campo"><label class="titulo">Servicios ${(v.servicios || []).length ? '(' + (v.serviciosModo === 'obligatorio' ? 'obligatorios' : 'preferentes') + ')' : ''}</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
       <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
       <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (si no marcas ninguno, se muestran todos)</label><div class="chips">${Object.entries(TIPOS_RES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="ftipo" value="${k}" ${f.tipos.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div></div>
       <div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="alojNombre" placeholder="🔎 Buscar un alojamiento por su nombre (o parte del nombre)" style="flex:3" value="${esc(S.alojNombre || '')}">
@@ -32,7 +32,7 @@ function panelAuto(tab) {
       <div class="sub" style="font-size:12px;margin-top:6px">Si no tiene disponibilidad en tus fechas, la app buscará los días ${'o fines de semana'} más cercanos con hueco (usa hasta 6 búsquedas).</div></div>`;
   }
   if (tab === 'actividades') {
-    const sel = v.autoActCats || (v.tematica === 'terror' ? ['atracciones', 'guiadas', 'escape', 'terror'] : ['atracciones', 'museos', 'guiadas']);
+    const sel = v.autoActCats || (v.tematica === 'terror' ? ['atracciones', 'guiadas', 'escape', 'terror'] : v.tematica === 'misterio' ? ['guiadas', 'escape', 'lugares', 'espectaculos'] : ['atracciones', 'museos', 'guiadas']);
     extra = `<div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="actTexto" placeholder="🔎 Escribe lo que buscas: un nombre, un lugar o palabras (p. ej. «castillo», «museo del Prado», «tour nocturno»)" style="flex:3" value="${esc(v.autoActTexto || '')}">
       <button class="btn borde" style="flex:0 0 auto" data-act="autoBuscar" data-tab="actividades" data-texto="1">Buscar estas palabras</button></div>
       <div class="sub" style="font-size:12px;margin:10px 0 4px">O busca por tipo (filtros):</div>
@@ -49,7 +49,8 @@ function panelAuto(tab) {
     <div id="autoRes">${r ? pintarAuto(tab, r) : ''}</div></div>`;
 }
 
-const filtroAloj = () => Object.assign({ orden: 'precio', max: '', rating: 0, todos: false, zona: 'localidad', tipos: [] }, S.fAloj || {});
+// "Solo con todos mis servicios" sale marcado si en el cuestionario elegiste servicios obligatorios
+const filtroAloj = () => { const v = typeof viaje === 'function' && viaje(); return Object.assign({ orden: 'precio', max: '', rating: 0, todos: !!(v && v.serviciosModo === 'obligatorio'), zona: 'localidad', tipos: [] }, S.fAloj && S.fAloj.viaje === (v && v.id) ? S.fAloj : {}); };
 const TIPOS_RES = { rural: '🏡 Casas rurales', hotel: '🏨 Hoteles', cabana: '🛖 Cabañas', camping: '⛺ Campings', apartamento: '🏢 Apartamentos', pension: '🛏️ Pensiones', hostal: '🏠 Hostales' };
 const TIPO_UNO = { rural: 'Casa rural', hotel: 'Hotel', cabana: 'Cabaña', camping: 'Camping', apartamento: 'Apartamento', pension: 'Pensión', hostal: 'Hostal' };
 const ZONAS = { localidad: 'Solo en la localidad', 10: 'Con alrededores (10 km)', 25: 'Con alrededores (25 km)', 50: 'Con alrededores (50 km)' };
@@ -66,7 +67,7 @@ function tipoDe(i) {
 const enLocalidad = (i, loc) => { const n = normN(loc.split(',')[0]); return (i.localidad && normN(i.localidad).includes(n)) || (i.direccion && normN(i.direccion).includes(n)) || (!i.localidad && (i.dist == null ? !i.direccion : i.dist <= 4)); };
 document.addEventListener('change', e => {
   const f = e.target.closest('#fAlojFil'); if (!f) return;
-  S.fAloj = { max: f.querySelector('[name=max]').value, orden: f.querySelector('[name=orden]').value, rating: +f.querySelector('[name=rating]').value, todos: f.querySelector('[name=todos]').checked,
+  S.fAloj = { viaje: viaje().id, max: f.querySelector('[name=max]').value, orden: f.querySelector('[name=orden]').value, rating: +f.querySelector('[name=rating]').value, todos: f.querySelector('[name=todos]').checked,
     zona: f.querySelector('[name=zona]').value, tipos: [...f.querySelectorAll('[name=ftipo]:checked')].map(x => x.value) };
   repintar('alojamiento');
 });
@@ -77,7 +78,10 @@ function aplicarFiltroAloj(lst) {
     && (!f.tipos.length || f.tipos.includes(tipoDe(i)))
     && (i.porNombre || (f.zona === 'localidad' ? enLocalidad(i, loc) : (i.dist == null || i.dist <= +f.zona))));
   const P = i => i.precio ?? 1e9;
-  out = out.sort({ precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0));
+  const orden = { precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
+  // Servicios preferentes: primero los que cumplen más servicios, y dentro de cada grupo el orden elegido
+  const pref = (viaje().servicios || []).length && viaje().serviciosModo !== 'obligatorio' && !f.todos;
+  out = out.sort(pref ? (a, b) => (b.totalServ ? b.cumple / b.totalServ : 0) - (a.totalServ ? a.cumple / a.totalServ : 0) || orden(a, b) : orden);
   return out;
 }
 function pintarAlternativas(r) {
@@ -194,7 +198,9 @@ ACT.autoAprobar = async el => {
     // Ya estaba en el viaje: se actualiza en lugar de duplicarlo
     Object.assign(previo, { estado: el.dataset.elegir ? (previo.estado === 'reservada' ? 'reservada' : 'elegida') : previo.estado, precio: i.precio ?? previo.precio, telefono: i.telefono || previo.telefono, direccion: i.direccion || previo.direccion, lat: i.lat ?? previo.lat, lon: i.lon ?? previo.lon, url: i.url || previo.url, ofertas: i.ofertas || previo.ofertas });
     if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x !== previo && x.estado === 'elegida' && (x.parada == null || x.parada === previo.parada)).forEach(x => { x.estado = 'opcion'; });
-    i.itemId = previo.id; i.aprobado = true; await guardar(); toast(el.dataset.elegir ? '⭐ Ya estaba en tu viaje: marcado como elegido' : 'Ya estaba en tu viaje'); render(); return;
+    i.itemId = previo.id; i.aprobado = true; await guardar(); toast(el.dataset.elegir ? '⭐ Ya estaba en tu viaje: marcado como elegido' : 'Ya estaba en tu viaje'); render();
+    if (el.dataset.elegir && !(+previo.precio) && ['coche', 'alojamiento', 'actividad'].includes(i.cat)) pedirPrecio(previo, i.comparar);
+    return;
   }
   const multi = (v.destinos || []).filter(Boolean).length > 1, par = multi && i.cat === 'alojamiento' ? Calc.paradas(v)[S.destSel || 0] : null;
   if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x.estado === 'elegida' && (!multi || x.parada === (S.destSel || 0))).forEach(x => { x.estado = 'opcion'; });
@@ -205,8 +211,26 @@ ACT.autoAprobar = async el => {
   i.aprobado = true; await guardar();
   toast(el.dataset.elegir ? '⭐ Elegido y añadido al presupuesto' : '✅ Añadido a tus opciones');
   render();
+  // Elegido sin precio (p. ej. agencias de alquiler): se pide el precio para que el presupuesto y los informes no digan 0 €
+  if (el.dataset.elegir && i.precio == null && !i.sinPrecio && ['coche', 'alojamiento', 'actividad'].includes(i.cat)) pedirPrecio(v.items.find(x => x.id === nuevoId), i.comparar);
   if (i.cat === 'alojamiento' && el.dataset.elegir && (v.excursiones || []).length) { await Plan.recalcularExcursiones(v, true); render(); }
 };
+
+function pedirPrecio(it, comparar) {
+  if (!it) return;
+  const que = { coche: 'el alquiler (precio total con tasas y seguro)', alojamiento: 'la estancia', actividad: 'la entrada o el tour' }[it.cat] || 'esta opción';
+  const m = modal(`<h2>💶 ¿Cuánto cuesta?</h2><p><b>${esc(it.concepto)}</b> no muestra precio. Escribe el precio de ${que} para que el presupuesto y los informes salgan bien.${comparar ? ' Si no lo sabes, pulsa “Comparar precios”.' : ''}</p>
+    <form class="form" id="fPre"><div class="campo"><label class="titulo">Precio (€)</label><input type="number" name="precio" min="0" step="0.01" autofocus></div>
+    <div class="campo"><label class="titulo">El precio es…</label><select name="modo">${Object.entries(Calc.MODOS).map(([k, l]) => `<option value="${k}" ${(it.cat === 'actividad' ? 'persona' : 'total') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></form>
+    <div class="acciones" style="justify-content:flex-end;margin-top:14px">${comparar ? `<button class="btn sec" data-act="abrir" data-url="${esc(comparar)}" data-titulo="Comparar precios">💶 Comparar precios</button>` : ''}<button class="btn sec" data-r="0">Lo pondré luego</button><button class="btn" data-r="1">💾 Guardar precio</button></div>`);
+  m.querySelector('[data-r="0"]').onclick = () => { it.precioPendiente = true; guardar(); m.remove(); };
+  m.querySelector('[data-r="1"]').onclick = async () => {
+    const f = m.querySelector('#fPre'), p = +f.precio.value;
+    if (!(p > 0)) return toast('⚠️ Escribe el precio');
+    Object.assign(it, { precio: p, modo: f.modo.value, precioPendiente: false, notas: String(it.notas || '').replace(/\s*·?\s*Precio pendiente de consultar/i, '').trim() });
+    await guardar(); m.remove(); render(); toast('💶 Precio guardado: ' + Calc.eur(Calc.itemTotal(it, viaje())));
+  };
+}
 
 // ---------- Alojamiento
 async function autoAloj(v) {
@@ -387,10 +411,12 @@ async function autoComida(v) {
   const p = Object.assign({ tipos: ['restaurant'], precio: 'indiferente', dietas: [], ninos: false, radio: 2, punto: '' }, v.prefComida || {});
   const c = await geocode(p.punto || dest);
   const D = { vegan: 'vegano', vegetarian: 'vegetariano', gluten_free: 'sin gluten', lactose_free: 'sin lactosa' };
-  const q = ['restaurantes', p.precio === 'barato' ? 'baratos' : p.precio === 'caro' ? 'de alta cocina' : '', p.dietas.map(d => D[d]).join(' '), p.ninos ? 'familiares con menú infantil' : '', p.tipos.includes('bar') ? 'y bares de tapas' : ''].filter(Boolean).join(' ');
+  const tem = p.tematicos ? FormsExtra.temaComidaTxt(p) : '';
+  const q = p.tematicos ? ['restaurantes y bares temáticos', tem ? 'de ' + tem : '', p.dietas.map(d => D[d]).join(' '), p.ninos ? 'para niños' : ''].filter(Boolean).join(' ')
+    : ['restaurantes', p.precio === 'barato' ? 'baratos' : p.precio === 'caro' ? 'de alta cocina' : '', p.dietas.map(d => D[d]).join(' '), p.ninos ? 'familiares con menú infantil' : '', p.tipos.includes('bar') ? 'y bares de tapas' : ''].filter(Boolean).join(' ');
   const alr = p.zona === 'alrededores', R = alr ? Math.max(+p.radio || 2, 10) : Math.max(+p.radio || 2, 0.5);
   const loc = normN((p.punto || dest).split(',')[0]);
-  const taComida = bridge.serp({ engine: 'tripadvisor', q: [p.tipos.includes('bar') && !p.tipos.includes('restaurant') ? 'bares' : 'restaurantes', p.dietas.map(d => D[d]).join(' '), dest].filter(Boolean).join(' '), ssrc: 'r', tripadvisor_domain: 'tripadvisor.es', limit: '30' });
+  const taComida = bridge.serp({ engine: 'tripadvisor', q: [p.tematicos ? 'restaurante temático ' + tem : p.tipos.includes('bar') && !p.tipos.includes('restaurant') ? 'bares' : 'restaurantes', p.dietas.map(d => D[d]).join(' '), dest].filter(Boolean).join(' '), ssrc: 'r', tripadvisor_domain: 'tripadvisor.es', limit: '30' });
   taComida.catch(() => null);
   const j = await bridge.serp({ engine: 'google_maps', type: 'search', q: q + (alr ? ' cerca de ' : ' en ') + dest, ll: `@${c.lat},${c.lon},${alr ? 12 : 15}z` });
   let items = mapsItems(j.local_results || [], c, 'comida', null).filter(i => (i.dist == null || i.dist <= R * 1.5) && (alr || !i.direccion || normN(i.direccion).includes(loc) || (i.dist != null && i.dist <= R)));
@@ -412,6 +438,8 @@ async function autoComida(v) {
   } catch { /* Tripadvisor no disponible: seguimos con Google Maps */ }
   if (nivel && ta.length) ta = ta.filter(i => { const e = (i.precioTxt.match(/€/g) || []).length; return !e || (nivel === 1 ? e <= 1 : nivel === 2 ? e === 2 : e >= 3); });
   items = ta.concat(items.filter(i => !i.duplicado));
+  // Locales temáticos: se marcan los que lo indican en su nombre o descripción y salen primero
+  if (p.tematicos) { items.forEach(i => { i.tematico = FormsExtra.esTematico(p, [i.nombre, ...(i.lineas || [])].join(' ')); if (i.tematico) (i.etiquetas = i.etiquetas || []).unshift(['🎭 Temático', 'naranja']); }); items.sort((a, b) => (b.tematico ? 1 : 0) - (a.tematico ? 1 : 0)); }
   return { items, fuente: ta.length ? 'Tripadvisor y Google Maps' : 'Google Maps', nota: ta.length ? 'primero los de Tripadvisor' : q };
 }
 

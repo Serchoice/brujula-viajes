@@ -90,7 +90,7 @@ textarea { min-height: 70px; resize: vertical; }
 .fila > * { flex: 1; }
 .lista-destinos .fila { margin-bottom: 8px; }
 .pasos { display: flex; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; }
-.paso { padding: 6px 12px; border-radius: 20px; background: var(--carbon-3); color: var(--texto-2); font-size: 12px; font-family: Montserrat; font-weight: 700; }
+.paso { border: 0; cursor: pointer; transition: filter .15s; padding: 6px 12px; border-radius: 20px; background: var(--carbon-3); color: var(--texto-2); font-size: 12px; font-family: Montserrat; font-weight: 700; }
 .paso.activo { background: var(--naranja); color: #fff; }
 .paso.hecho { background: rgba(245, 78, 36, .25); color: #fff; }
 
@@ -166,3 +166,14 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tarjeta.cupon.vigente { border-color: var(--ok); }
 .tarjeta.cupon.caducado { opacity: .6; }
 details > summary { cursor: pointer; }
+
+.paso:hover { filter: brightness(1.25); outline: 1px solid var(--naranja); }
+details.desplegable > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; font-family: Montserrat; font-weight: 700; }
+details.desplegable > summary::-webkit-details-marker { display: none; }
+details.desplegable > summary .titulo-desp { font-size: 16px; }
+details.desplegable > summary .flecha { margin-left: auto; transition: transform .2s; color: var(--naranja); font-size: 18px; }
+details.desplegable[open] > summary .flecha { transform: rotate(180deg); }
+.eq-item { display: flex; align-items: center; gap: 6px; break-inside: avoid; }
+.eq-item .quitar { margin-left: auto; background: none; border: 0; color: var(--texto-2); cursor: pointer; font-size: 14px; opacity: .5; }
+.eq-item:hover .quitar { opacity: 1; color: var(--error); }
+.idea-fuente { font-size: 11px; color: var(--texto-2); }

@@ -15,10 +15,21 @@ const NAT_TIPOS = {
 const DIFICULTAD = { familiar: 'Familiar (fácil, con niños)', moderada: 'Moderada', forma: 'Hay que estar en forma' };
 const COMIDA_TIPOS = { restaurant: '🍽️ Restaurantes', bar: '🍺 Bares', pub: '🍻 Pubs', cafe: '☕ Cafeterías', fast_food: '🍔 Comida rápida' };
 const DIETAS = { vegan: '🌱 Vegano', vegetarian: '🥗 Vegetariano', gluten_free: '🌾 Sin gluten', lactose_free: '🥛 Sin lactosa' };
+// Locales temáticos: palabras para buscarlos y para reconocerlos por su nombre o descripción
+const COMIDA_TEMAS = {
+  terror: ['🎃 Terror', 'terror', /terror|horror|miedo|zombi|zombie|vampir|halloween|gotic|gothic|dracula|fantasma|ghost|haunted|calavera|muert|crypt|cripta|asylum|manicomio/],
+  fantasia: ['🧙 Fantasía', 'fantasía', /fantas|magia|magic|mago|wizard|dragon|drag[oó]n|hobbit|elf|elfo|medieval|taberna|tavern|harry|potter|hechic|bruj|witch|unicorn|cuento|fairy|tolkien|juego de tronos|thrones/],
+  cine: ['🎬 Cine', 'cine películas', /cine|cinema|movie|pelicula|película|film|hollywood|star ?wars|marvel|superh[eé]roe|series|friends|simpson|rodaje/],
+  misterio: ['🕵️ Misterio', 'misterio detectives', /misterio|mystery|detective|sherlock|enigma|crimen|crime|secret|secreto|speakeasy|clandestin|escape|cluedo|agatha/],
+  otros: ['✨ Otras temáticas', 'temático', /tem[aá]tic|themed|ambientad|inmersiv|immersive/]
+};
 const PRECIOS = { barato: '€ Económico', medio: '€€ Medio', caro: '€€€ Alto', indiferente: 'Indiferente' };
 
 const prefN = v => Object.assign({ tipos: ['cascadas', 'miradores', 'monumentos', 'senderos'], maxKm: 10, modo: 'ambos', dificultad: 'familiar', radio: 25, punto: '' }, v.prefNaturaleza || {});
-const prefC = v => Object.assign({ tipos: ['restaurant', 'bar'], precio: 'indiferente', dietas: [], ninos: false, radio: 2, punto: '', soloConfirmado: false, zona: 'localidad' }, v.prefComida || {});
+const prefC = v => Object.assign({ tipos: ['restaurant', 'bar'], precio: 'indiferente', dietas: [], ninos: false, radio: 2, punto: '', soloConfirmado: false, zona: 'localidad', tematicos: false, temasLocal: ['terror', 'fantasia', 'cine', 'misterio'], temaTexto: '' }, v.prefComida || {});
+// Texto de búsqueda y comprobación de "Locales temáticos"
+const temaComidaTxt = p => [...(p.temasLocal || []).map(k => (COMIDA_TEMAS[k] || [])[1]).filter(Boolean), p.temaTexto || ''].filter(Boolean).join(' o ');
+const esTematico = (p, txt) => { const t = String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return (p.temasLocal || []).concat('otros').some(k => COMIDA_TEMAS[k] && COMIDA_TEMAS[k][2].test(t)) || (p.temaTexto && t.includes(String(p.temaTexto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))); };
 const radioCom = p => p.zona === 'alrededores' ? Math.max(+p.radio || 2, 10) : (+p.radio || 2);
 
 function distKm(a, b) {
@@ -88,15 +99,20 @@ function formComida(p) {
     <div class="campo"><label class="titulo">Distancia máxima (km)</label><input type="number" name="cRadio" min="0.2" max="30" step="0.1" value="${p.radio}"><div class="ayuda">${Math.round(p.radio * 12)} min andando aprox.</div></div>
     <div class="campo"><label class="titulo">📍 Dónde</label>${radiosX('cZona', { localidad: 'Solo en la localidad', alrededores: 'Incluir alrededores (hasta 10 km o tu distancia máxima)' }, p.zona || 'localidad')}</div>
     <div class="campo"><label class="titulo">Dietas e intolerancias</label>${checks('cDietas', DIETAS, p.dietas)}</div>
-    <div class="campo"><label class="titulo">Familias</label><div class="chips"><label class="chip"><input type="checkbox" name="cNinos" ${p.ninos ? 'checked' : ''}>👨‍👩‍👧 Apto para niños (menú infantil, tronas, platos combinados)</label></div></div>`;
+    <div class="campo"><label class="titulo">Familias</label><div class="chips"><label class="chip"><input type="checkbox" name="cNinos" ${p.ninos ? 'checked' : ''}>👨‍👩‍👧 Apto para niños (menú infantil, tronas, platos combinados)</label></div></div>
+    <div class="campo completo"><label class="titulo">🎭 Locales temáticos</label><div class="chips"><label class="chip"><input type="checkbox" name="cTematicos" ${p.tematicos ? 'checked' : ''}>Buscar solo locales temáticos</label></div>
+      <div style="margin-top:8px">${checks('cTemas', Object.fromEntries(Object.entries(COMIDA_TEMAS).filter(([k]) => k !== 'otros').map(([k, x]) => [k, x[0]])), p.temasLocal || [])}</div>
+      <input type="text" name="cTemaTexto" value="${esc(p.temaTexto || '')}" placeholder="Otra temática (opcional): piratas, Harry Potter, años 80, egipcia…" style="margin-top:8px">
+      <div class="ayuda">Restaurantes, bares y cafés ambientados (terror, fantasía, cine, misterio…). Si no marcas ninguna temática, busca locales temáticos de cualquier tipo.</div></div>`;
 }
 function leerComida(root) {
   const g = n => root.querySelector(`[name=${n}]`);
   return { tipos: [...root.querySelectorAll('[name=cTipos]:checked')].map(i => i.value), precio: (root.querySelector('[name=cPrecio]:checked') || {}).value || 'indiferente',
     dietas: [...root.querySelectorAll('[name=cDietas]:checked')].map(i => i.value), ninos: !!(g('cNinos') && g('cNinos').checked), radio: +g('cRadio').value || 2,
-    zona: (root.querySelector('[name=cZona]:checked') || {}).value || 'localidad', punto: g('cPunto') ? g('cPunto').value.trim() : '', soloConfirmado: !!(g('cSolo') && g('cSolo').checked) };
+    zona: (root.querySelector('[name=cZona]:checked') || {}).value || 'localidad', punto: g('cPunto') ? g('cPunto').value.trim() : '', soloConfirmado: !!(g('cSolo') && g('cSolo').checked),
+    tematicos: !!(g('cTematicos') && g('cTematicos').checked), temasLocal: [...root.querySelectorAll('[name=cTemas]:checked')].map(i => i.value), temaTexto: g('cTemaTexto') ? g('cTemaTexto').value.trim() : '' };
 }
-window.FormsExtra = { formNaturaleza, leerNaturaleza, formComida, leerComida, prefN, prefC };
+window.FormsExtra = { formNaturaleza, leerNaturaleza, formComida, leerComida, prefN, prefC, temaComidaTxt, esTematico, COMIDA_TEMAS };
 
 // ---------------- Pestaña: Rutas y naturaleza
 const RES = { nat: {}, com: {} };
@@ -210,7 +226,9 @@ function tComida(v) {
     ['Tripadvisor', 'Opiniones y rango de precios (€ - €€€€). Se abre en tu navegador habitual.', 'https://www.tripadvisor.es/Search?q=' + encodeURIComponent('restaurantes ' + dest) + '&ssrc=e'],
     ['HappyCow (veganos)', 'Especialistas en locales veganos y vegetarianos.', gq(`site:happycow.net ${dest}`)],
     ['Sin gluten (FACE)', 'Restaurantes con acuerdo de la Federación de Celíacos.', gq(`restaurantes sin gluten ${dest} FACE celíacos`)],
-    ['Con niños', 'Locales con menú infantil, zona de juegos y platos combinados.', gq(`restaurante familiar menú infantil platos combinados ${dest}`)]
+    ['Con niños', 'Locales con menú infantil, zona de juegos y platos combinados.', gq(`restaurante familiar menú infantil platos combinados ${dest}`)],
+    ['🎭 Locales temáticos (mapa)', 'Restaurantes y bares temáticos' + (temaComidaTxt(p) ? ' de ' + temaComidaTxt(p) : '') + ' en Google Maps.', 'https://www.google.com/maps/search/' + encodeURIComponent('restaurante bar temático ' + (temaComidaTxt(p) || '') + ' ' + dest)],
+    ['🎭 Locales temáticos (recomendaciones)', 'Artículos, blogs y foros con los locales temáticos más originales.', gq(`restaurantes bares temáticos ${temaComidaTxt(p) || ''} ${dest} originales recomendaciones`)]
   ];
   return Plan.panelComidas(v) + `<div class="panel"><h3 style="margin-top:0">🍽️ Restaurantes y bares en ${esc(dest || 'tu destino')}</h3><div class="sub">Locales cercanos con distancia, teléfono, web o carta y opciones de dieta. Datos abiertos de OpenStreetMap (no todos los locales tienen todos los datos).</div>
     <div style="margin-top:14px">${selDest(v)}<form class="form" id="fCom">${formComida(p)}
@@ -229,10 +247,11 @@ function pintarCom(v, r) {
   const p = prefC(v);
   let lst = r.items.filter(i => p.tipos.includes(i.tipo) && i.dist <= radioCom(p) && (p.zona === 'alrededores' || !i.t['addr:city'] || normN(i.t['addr:city']).includes(normN((p.punto || destActual(v)).split(',')[0])) || i.dist <= p.radio));
   lst.forEach(i => { i.score = p.dietas.reduce((s, d) => s + (dietaOk(i.t, d) === 'si' ? 2 : dietaOk(i.t, d) === 'no' ? -5 : 0), 0) + (p.ninos && ninosOk(i.t) === 'si' ? 2 : 0); });
+  if (p.tematicos) lst = lst.filter(i => esTematico(p, [i.t.name, i.t.description, i.t.theme, i.t['description:es'], i.t.cuisine].filter(Boolean).join(' ')));
   if (p.soloConfirmado) lst = lst.filter(i => p.dietas.every(d => dietaOk(i.t, d) === 'si') && (!p.ninos || ninosOk(i.t) === 'si'));
   else lst = lst.filter(i => p.dietas.every(d => dietaOk(i.t, d) !== 'no'));
   lst.sort((a, b) => b.score - a.score || a.dist - b.dist);
-  if (!lst.length) return '<div class="panel"><p class="sub">No hay locales con esos filtros en OpenStreetMap. Amplía la distancia, quita el filtro estricto o usa los buscadores de abajo.</p></div>';
+  if (!lst.length) return '<div class="panel"><p class="sub">No hay locales con esos filtros en OpenStreetMap.' + (p.tematicos ? ' El mapa abierto casi nunca indica si un local es temático: usa la búsqueda con Google Maps y Tripadvisor (clave de SerpApi) o los enlaces “Locales temáticos” de abajo.' : ' Amplía la distancia, quita el filtro estricto o usa los buscadores de abajo.') + '</p></div>';
   const plan = new Set((v.items || []).map(i => i.concepto));
   const badge = (ok, txt) => ok === 'si' ? `<span class="etiqueta verde">${txt}</span> ` : '';
   return `<div class="panel"><h3 style="margin-top:0">${lst.length} locales <span class="sub" style="font-weight:400;font-size:13px">a menos de ${radioCom(p)} km de ${esc(r.centro.etiqueta)}${p.zona === 'alrededores' ? ' (con alrededores)' : ''}</span></h3>

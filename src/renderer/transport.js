@@ -136,13 +136,25 @@ async function opcionesTramo(v, desde, hasta, tramoId) {
   if (!ops.some(o => o.id.startsWith('tp'))) ops.push({ id: 'tp', nombre: 'Transporte público (tren, metro o autobús)', min: null, precio: null, precioTxt: tieneClave() ? 'no se encontraron horarios' : 'con la clave de SerpApi la app calcula horarios y precios', detalle: 'Consulta líneas y horarios en Google Maps.', url: gmaps });
   const comb = km => Math.round(km * (+(v.combustible || {}).consumo || +aj().consumo || 8) / 100 * (+(v.combustible || {}).precio || +aj().precioComb || 1.29) * 100) / 100;
   if (tramoId === 'llegada') {
-    const alq = (v.items || []).find(i => i.cat === 'coche' && i.estado !== 'opcion');
-    ops.push({ id: 'alquiler', nombre: '🚗 Coche de alquiler (recogida en ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ')', min: minCoche + 20, precio: comb(km), precioTxt: 'solo gasolina; el alquiler va en la pestaña Alquiler coche' + (alq ? ' (' + alq.concepto + ')' : ''),
+    ops.push({ id: 'alquiler', nombre: '🚗 Coche de alquiler (recogida en ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ')', min: minCoche + 20, precio: comb(km), gasolina: comb(km), precioTxt: 'gasolina del trayecto; el alquiler se suma aparte',
       detalle: 'Recoges el coche al llegar y vas directo al alojamiento. Suma unos 20 min de trámites en el mostrador. Aparcamiento del alojamiento aparte.' });
   }
   if (tramoId === 'salida') ops.push({ id: 'propio', nombre: '🚙 Tu coche + aparcamiento', min: minCoche + 10, precio: comb(km), precioTxt: 'solo gasolina; añade el parking del ' + (v.transporte === 'avion' ? 'aeropuerto' : 'tren'), detalle: 'Útil si el parking de larga estancia sale más barato que los taxis de ida y vuelta.' });
   if (!tramoId && (v.transporte === 'alquiler' || v.transporte === 'coche')) ops.push({ id: 'coche', nombre: v.transporte === 'alquiler' ? 'Tu coche de alquiler' : 'Tu coche', min: minCoche, precio: Math.round(km * (+(v.combustible || {}).consumo || aj().consumo) / 100 * (+(v.combustible || {}).precio || 1.55) * 100) / 100, precioTxt: 'solo combustible', detalle: 'Añade el aparcamiento si lo hay.' });
   return { km, ops };
+}
+// Coche de alquiler elegido (pestaña Alquiler coche) y su importe total
+function alquilerElegido(v) {
+  const cs = (v.items || []).filter(i => i.cat === 'coche');
+  return cs.find(i => i.estado === 'reservada') || cs.find(i => i.estado === 'elegida') || null;
+}
+const costeAlquiler = v => { const a = alquilerElegido(v); return a && +a.precio ? Calc.itemTotal(a, v) : 0; };
+// Precio que se muestra para una opción: en la del coche de alquiler, el alquiler + la gasolina
+function precioOpcion(v, o) {
+  if (o.id !== 'alquiler') return { precio: o.precio, txt: o.precioTxt };
+  const alq = costeAlquiler(v), a = alquilerElegido(v);
+  const gas = o.gasolina ?? o.precio ?? 0;
+  return alq ? { precio: alq + gas, txt: `alquiler ${Calc.eur(alq)}${a ? ' (' + a.concepto + ')' : ''} + gasolina ${Calc.eur(gas)}` } : { precio: gas, txt: 'gasolina; falta el precio del alquiler' };
 }
 function recomendar(ops) {
   const conPrecio = ops.filter(o => o.precio != null && o.min != null);
@@ -187,14 +199,14 @@ function tTraslados(v) {
       <p>Desde ${esc(t.de)} hasta ${esc(t.a)} hay una distancia de <b>${t.km.toFixed(1)} km</b>. Tienes varias opciones para llegar:</p>
       <table class="tabla"><thead><tr><th>#</th><th>Opción</th><th class="num">Tiempo</th><th class="num">Precio aprox.</th><th></th></tr></thead><tbody>
       ${t.ops.map((o, i) => `<tr><td>${String(i + 1).padStart(2, '0')}</td><td><b>${esc(o.nombre)}</b> ${o.id === t.rec ? '<span class="etiqueta naranja">Recomendada</span>' : ''} ${sel && sel.op === o.id ? '<span class="etiqueta verde">Aprobada</span>' : ''}<div class="sub" style="font-size:12px">${esc(o.detalle || '')}</div></td>
-        <td class="num">${o.min != null ? fmtMin(o.min) : '—'}</td><td class="num">${o.precio != null ? '<b>' + Calc.eur(o.precio) + '</b>' : '—'}<div class="sub" style="font-size:11px">${esc(o.precioTxt || '')}</div></td>
+        <td class="num">${o.min != null ? fmtMin(o.min) : '—'}</td><td class="num">${(() => { const pp = precioOpcion(v, o); return (pp.precio != null ? '<b>' + Calc.eur(pp.precio) + '</b>' : '—') + `<div class="sub" style="font-size:11px">${esc(pp.txt || '')}</div>`; })()}</td>
         <td class="num">${o.url ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(o.url)}" data-titulo="Ruta">Ver</button> ` : ''}<button class="btn ${o.id === t.rec ? '' : 'borde'} peq" data-act="aprobarTraslado" data-t="${t.id}" data-o="${o.id}">${sel && sel.op === o.id ? '✓' : '👍 Me parece bien'}</button></td></tr>`).join('')}</tbody></table>
       <label class="check-lista" style="display:block;margin-top:8px"><label><input type="checkbox" data-vuelta="${t.id}" ${(!sel || sel.vuelta !== false) ? 'checked' : ''}> Incluir también el trayecto de vuelta (el importe se multiplica por 2)</label></label>
       ${t.ops.find(o => o.id === t.rec) ? `<div class="info">💡 Te recomiendo <b>${esc(t.ops.find(o => o.id === t.rec).nombre)}</b>: es la opción más económica sin perder demasiado tiempo. ¿Te parece bien? Pulsa “Me parece bien” en la opción que prefieras y la añado al presupuesto.</div>` : ''}</div>`;
   }).join('');
   const aviso = c.alojExacto ? '' : '<div class="aviso">Aún no has elegido alojamiento: he calculado hasta el centro del destino. Cuando elijas uno (⭐ Elegir) pulsa “Recalcular traslados”.</div>';
-  const total = Object.values(v.trasladosSel || {}).reduce((s, x) => s + (x.importe || 0), 0);
-  return kpisSafe(v) + intro + aviso + bloques + (total ? `<div class="panel"><h3 style="margin-top:0">Presupuesto del desplazamiento</h3><p>Traslados aprobados: <b>${Calc.eur(total)}</b> (${Calc.eur(total / per)} por persona). Ya están sumados al presupuesto del viaje y aparecen en el informe detallado.</p></div>` : '');
+  const total = c.tramos.reduce((s, t) => { const x = importeTraslado(v, t, (v.trasladosSel || {})[t.id]); return s + (x ? x.total : 0); }, 0);
+  return kpisSafe(v) + intro + aviso + bloques + (total ? `<div class="panel"><h3 style="margin-top:0">Presupuesto del desplazamiento</h3><p>Traslados aprobados: <b>${Calc.eur(total)}</b> (${Calc.eur(total / per)} por persona). Ya están sumados al presupuesto del viaje (el coche de alquiler, en su propia partida) y aparecen en el informe detallado.</p></div>` : '');
 }
 const kpisSafe = v => (typeof kpis === 'function' ? kpis(v) : ''); // eslint-disable-line no-undef
 ACT.calcTraslados = async el => {
@@ -202,18 +214,55 @@ ACT.calcTraslados = async el => {
   try { if (v.transporte === 'avion' && (!v.iataOrigen || !v.iataDestino)) await autoCodigos(v); v.trasladosCalc = await calcularTraslados(v); await guardar(); render(); }
   catch (e) { el.disabled = false; $('#trasEstado').innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
 };
+// Pide el precio total del alquiler cuando el coche elegido aún no lo tiene (para que no salga 0 € en los informes)
+function pedirPrecioAlquiler(v) {
+  const a = alquilerElegido(v);
+  return new Promise(res => {
+    const m = modal(`<h2>🚗 Precio del coche de alquiler</h2><p>${a ? `Has elegido <b>${esc(a.concepto)}</b>, pero aún no tiene precio.` : 'Aún no has elegido un coche de alquiler en la pestaña “Alquiler coche”.'} Escribe el precio <b>total</b> del alquiler (con tasas y seguro) para sumarlo bien al presupuesto y a los informes.</p>
+      <form class="form" id="fAlq">${a ? '' : '<div class="campo completo"><label class="titulo">Agencia o coche</label><input type="text" name="concepto" placeholder="Ej.: Sixt aeropuerto, Fiat 500 o similar"></div>'}
+      <div class="campo"><label class="titulo">Precio total (€)</label><input type="number" name="precio" min="0" step="0.01" placeholder="Ej.: 378"></div></form>
+      <div class="acciones" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-r="0">Ahora no</button><button class="btn" data-r="1">💾 Guardar precio</button></div>`);
+    m.querySelector('[data-r="0"]').onclick = () => { m.remove(); res(false); };
+    m.querySelector('[data-r="1"]').onclick = () => {
+      const f = m.querySelector('#fAlq'), p = +f.precio.value;
+      if (!(p > 0)) return toast('⚠️ Escribe el precio total');
+      if (a) Object.assign(a, { precio: p, modo: 'total', precioPendiente: false, notas: String(a.notas || '').replace(/\s*·?\s*Precio pendiente de consultar/i, '').trim() });
+      else v.items.push({ id: uid(), cat: 'coche', estado: 'elegida', modo: 'total', concepto: (f.concepto.value || '').trim() || 'Coche de alquiler', proveedor: '', url: '', precio: p, notas: '' });
+      m.remove(); res(true);
+    };
+  });
+}
 ACT.aprobarTraslado = async el => {
   const v = viaje(); const t = v.trasladosCalc.tramos.find(x => x.id === el.dataset.t); const o = t.ops.find(x => x.id === el.dataset.o);
   const chk = document.querySelector(`[data-vuelta="${t.id}"]`); const vuelta = chk ? chk.checked : true;
   v.trasladosSel = v.trasladosSel || {};
   v.items = (v.items || []).filter(i => i.trasladoId !== t.id);
-  const yaEnRuta = o.id === 'alquiler' && v.combAlquiler && v.combAlquiler.coste;
-  const importe = yaEnRuta ? 0 : (o.precio || 0) * (vuelta ? 2 : 1);
+  if (o.id === 'alquiler') {
+    // El alquiler va en su partida (Coche de alquiler); aquí solo se suma la gasolina del trayecto si no está ya calculada en "Gasolina del coche de alquiler"
+    if (!costeAlquiler(v) && !el.dataset.sinPreguntar) await pedirPrecioAlquiler(v);
+    const yaGasolina = !!(v.combAlquiler && v.combAlquiler.coste);
+    const gas = yaGasolina ? 0 : Math.round((o.gasolina ?? o.precio ?? 0) * (vuelta ? 2 : 1) * 100) / 100;
+    v.trasladosSel[t.id] = { op: o.id, vuelta, importe: gas, alquiler: true };
+    if (gas) v.items.push({ id: uid(), cat: 'traslado', trasladoId: t.id, estado: 'elegida', modo: 'total', concepto: t.titulo + ': gasolina en coche de alquiler' + (vuelta ? ' (ida y vuelta)' : ''), proveedor: 'Coche de alquiler', url: '', precio: gas,
+      notas: `${t.km.toFixed(1)} km · ${o.min != null ? fmtMin(o.min) : ''} · el precio del alquiler está en “Coche de alquiler”` });
+    await guardar(); render(); toast('👍 Traslado en coche de alquiler aprobado' + (costeAlquiler(v) ? ': ' + Calc.eur(costeAlquiler(v) + gas) + ' (alquiler + gasolina)' : ''));
+    return;
+  }
+  const importe = (o.precio || 0) * (vuelta ? 2 : 1);
   v.trasladosSel[t.id] = { op: o.id, vuelta, importe };
   v.items.push({ id: uid(), cat: 'traslado', trasladoId: t.id, estado: 'elegida', modo: 'total', concepto: t.titulo + ': ' + o.nombre + (vuelta ? ' (ida y vuelta)' : ''), proveedor: o.nombre, url: o.url || '', precio: importe,
-    notas: `${t.km.toFixed(1)} km · ${o.min != null ? fmtMin(o.min) : 'tiempo variable'} · ${o.precioTxt || ''}${o.precio == null ? ' · precio pendiente' : ''}${yaEnRuta ? ' · la gasolina ya está en “Ruta y gasolina”' : ''}` });
+    notas: `${t.km.toFixed(1)} km · ${o.min != null ? fmtMin(o.min) : 'tiempo variable'} · ${o.precioTxt || ''}${o.precio == null ? ' · precio pendiente' : ''}` });
   await guardar(); render(); toast('👍 Traslado aprobado y añadido al presupuesto');
 };
+// Importe real de un traslado elegido (en el coche de alquiler: alquiler + gasolina, aunque se sumen en otras partidas)
+function importeTraslado(v, t, sel) {
+  if (!sel) return null;
+  if (sel.op !== 'alquiler') return { total: sel.importe || 0, txt: Calc.eur(sel.importe || 0) };
+  const o = t.ops.find(x => x.id === 'alquiler') || {}, alq = costeAlquiler(v), a = alquilerElegido(v);
+  const gas = v.combAlquiler && v.combAlquiler.coste ? v.combAlquiler.coste : (o.gasolina ?? o.precio ?? 0) * (sel.vuelta ? 2 : 1);
+  const enComb = !!(v.combAlquiler && v.combAlquiler.coste);
+  return { total: alq + gas, txt: (alq ? Calc.eur(alq + gas) + ' = alquiler ' + Calc.eur(alq) + (a ? ' (' + a.concepto + ')' : '') : 'alquiler: precio pendiente') + ' + gasolina ' + Calc.eur(gas) + (enComb ? ' (toda la gasolina del coche en destino)' : '') + '. Sumado en las partidas “Coche de alquiler” y “Gasolina”.' };
+}
 document.addEventListener('change', async e => {
   const c = e.target.closest('[data-vuelta]'); if (!c) return;
   const v = viaje(); const sel = (v.trasladosSel || {})[c.dataset.vuelta]; if (!sel) return;
@@ -221,12 +270,18 @@ document.addEventListener('change', async e => {
 });
 
 // Informe: sección de traslados
-function seccionTraslados(v) {
+// todas = true (informe para la agencia): todas las opciones; false (detallado): solo la elegida
+function seccionTraslados(v, todas) {
   const c = v.trasladosCalc; if (!c || !c.tramos || !c.tramos.length) return [];
   return c.tramos.map(t => {
-    const sel = (v.trasladosSel || {})[t.id];
-    return { titulo: 'Traslado: ' + t.titulo, parrafos: [`Distancia::${t.km.toFixed(1)} km desde ${t.de} hasta ${t.a}`, sel ? `Opción elegida::${(t.ops.find(o => o.id === sel.op) || {}).nombre}${sel.vuelta ? ' (ida y vuelta)' : ''} · ${Calc.eur(sel.importe)}` : 'Opción elegida::pendiente de aprobar'],
-      tabla: { cabecera: ['#', 'Opción', 'Tiempo', 'Precio aprox.', ''], filas: t.ops.map((o, i) => [String(i + 1).padStart(2, '0'), o.nombre + (o.detalle ? ' · ' + o.detalle : ''), o.min != null ? fmtMin(o.min) : '—', o.precio != null ? Calc.eur(o.precio) : '—', (sel && sel.op === o.id ? 'Elegida' : '') + (o.id === t.rec ? (sel && sel.op === o.id ? ' · ' : '') + 'Recomendada' : '')]) } };
+    const sel = (v.trasladosSel || {})[t.id], imp = importeTraslado(v, t, sel);
+    const elegida = sel && t.ops.find(o => o.id === sel.op), rec = t.ops.find(o => o.id === t.rec);
+    const ops = todas ? t.ops : elegida ? [elegida] : [];
+    const fila = (o, i) => { const pp = precioOpcion(v, o); const p = sel && sel.op === o.id && imp ? imp.total : pp.precio != null ? pp.precio * (sel && sel.op === o.id && sel.vuelta && o.id !== 'alquiler' ? 2 : 1) : null;
+      return [String(i + 1).padStart(2, '0'), o.nombre + (o.detalle ? ' · ' + o.detalle : ''), o.min != null ? fmtMin(o.min) : '—', p != null ? Calc.eur(p) : '—', (sel && sel.op === o.id ? 'Elegida' + (sel.vuelta ? ' (ida y vuelta)' : '') : '') + (todas && o.id === t.rec ? (sel && sel.op === o.id ? ' · ' : '') + 'Recomendada' : '')]; };
+    return { titulo: 'Traslado: ' + t.titulo, parrafos: [`Distancia::${t.km.toFixed(1)} km desde ${t.de} hasta ${t.a}`,
+      elegida ? `Opción elegida::${elegida.nombre}${sel.vuelta ? ' (ida y vuelta)' : ''} · ${imp.txt}` : 'Opción elegida::pendiente de aprobar' + (rec && !todas ? ` (recomendada: ${rec.nombre})` : '')],
+      tabla: ops.length ? { cabecera: ['#', 'Opción', 'Tiempo', 'Importe', ''], filas: ops.map(fila) } : null };
   });
 }
 window.Traslados = { seccion: seccionTraslados, texto: textoTramo };

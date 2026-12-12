@@ -11,6 +11,9 @@
     terror: { nombre: 'Terror y misterio', emoji: '🎃', kw: 'terror misterio leyendas fantasmas', en: 'ghost tour horror', comer: 'restaurante temático terror', bar: 'bar temático terror gótico', aloj: 'hotel encantado con leyenda', eventos: 'pasaje del terror festival de cine de terror',
       destinos: ['Londres', 'Edimburgo', 'Transilvania (Rumanía)', 'Praga', 'París', 'Palermo', 'Salem (EE. UU.)', 'Toledo', 'Zugarramurdi (Navarra)', 'Belchite (Zaragoza)', 'Trasmoz (Zaragoza)', 'Madrid'],
       ideas: ['Haz el tour nocturno: casi todas las rutas de fantasmas empiezan al anochecer.', 'Busca pasajes del terror y escape rooms de terror en el destino.', 'Consulta si hay festivales de cine fantástico o de terror en tus fechas (p. ej. Sitges en octubre).', 'Cementerios históricos y criptas: revisa horarios, muchos cierran pronto.', 'Halloween y Día de Muertos: fechas con eventos especiales, pero precios más altos.', 'Prepara el viaje con películas o novelas ambientadas en el destino.'] },
+    misterio: { nombre: 'Misterio y enigmas', emoji: '🕵️', kw: 'misterio enigmas leyendas lugares misteriosos', en: 'mystery tour unexplained legends', comer: 'restaurante temático misterio', bar: 'bar temático misterio speakeasy detectives', aloj: 'hotel con leyenda misteriosa', eventos: 'cena con misterio juego de detectives murder mystery escape room',
+      destinos: ['Londres', 'Edimburgo', 'Praga', 'Toledo', 'Valencia (Grial)', 'Santiago de Compostela', 'Loch Ness (Escocia)', 'Roswell (EE. UU.)', 'Nazca (Perú)', 'Stonehenge (Reino Unido)', 'Rennes-le-Château (Francia)', 'Barcelona'],
+      ideas: ['Cenas con misterio (murder mystery): un crimen teatralizado que resolvéis mientras cenáis.', 'Escape rooms y juegos de detectives por la ciudad (city games, gymkanas con pistas).', 'Rutas de leyendas, crímenes históricos y lugares inexplicables, mejor al anochecer.', 'Busca museos de lo insólito, sociedades secretas, templarios y enigmas arqueológicos del destino.', 'Consulta foros y redes: los viajeros comparten experiencias de misterio que no salen en las guías.'] },
     medieval: { nombre: 'Historia y medieval', emoji: '🏰', kw: 'castillos medieval historia', en: 'castle medieval history tour', comer: 'restaurante medieval', bar: 'taberna medieval', aloj: 'parador castillo hotel histórico', eventos: 'mercado medieval recreación histórica',
       destinos: ['Ávila', 'Segovia', 'Toledo', 'Carcasona (Francia)', 'Brujas (Bélgica)', 'Edimburgo', 'Cracovia', 'Rothenburg (Alemania)', 'Sigüenza', 'Albarracín'],
       ideas: ['Duerme en un Parador o castillo-hotel.', 'Busca mercados medievales y recreaciones históricas en tus fechas.', 'Muchas murallas y castillos tienen visitas teatralizadas.'] },
@@ -83,6 +86,27 @@
         ['Palacio de Linares (Casa de América)', 'Palacio famoso por la leyenda de Raimundita.', 'lugar']] },
       { zona: ['barcelona'], lugares: [
         ['Ruta de la Barcelona misteriosa', 'Leyendas, crímenes y fantasmas del Barrio Gótico.', 'ruta']] }
+    ],
+    misterio: [
+      { zona: ['londres', 'london'], lugares: [
+        ['Sherlock Holmes Museum', 'Casa-museo en el 221B de Baker Street.', 'lugar'],
+        ['Ruta de Jack el Destripador', 'Paseo guiado nocturno por Whitechapel siguiendo el caso sin resolver.', 'ruta'],
+        ['The Sherlock Holmes Experience / juegos de detectives', 'Experiencias y city games para resolver un caso por Londres.', 'ruta']] },
+      { zona: ['edimburgo', 'edinburgh', 'escocia', 'loch ness', 'inverness'], lugares: [
+        ['Lago Ness y castillo de Urquhart', 'El misterio de Nessie, con cruceros por el lago.', 'lugar'],
+        ['The Real Mary King\'s Close', 'Calles subterráneas con historias de peste y misterio.', 'lugar'],
+        ['Capilla de Rosslyn', 'Capilla del siglo XV llena de símbolos, templarios y enigmas.', 'lugar']] },
+      { zona: ['toledo'], lugares: [
+        ['Toledo misterioso y subterráneo', 'Cuevas de Hércules, baños árabes y leyendas de la ciudad de las tres culturas.', 'ruta']] },
+      { zona: ['valencia'], lugares: [
+        ['Santo Cáliz (Catedral de Valencia)', 'La copa que la tradición identifica con el Santo Grial.', 'lugar']] },
+      { zona: ['praga', 'prague'], lugares: [
+        ['Leyenda del Golem y barrio judío', 'Ruta por Josefov y la sinagoga Vieja-Nueva.', 'ruta'],
+        ['Reloj astronómico y alquimistas', 'Callejón del Oro y museo de alquimistas y magos.', 'lugar']] },
+      { zona: ['madrid'], lugares: [
+        ['Madrid misterioso', 'Rutas de crímenes, casas encantadas y leyendas del Madrid de los Austrias.', 'ruta']] },
+      { zona: ['barcelona'], lugares: [
+        ['Barcelona de los enigmas', 'Leyendas, alquimia y símbolos del Barrio Gótico.', 'ruta']] }
     ]
   };
 
@@ -124,9 +148,19 @@
         { nombre: 'Entradas (Atrápalo)', nota: 'Entradas con descuento para espectáculos y experiencias.', url: google(`site:atrapalo.com terror ${dest}`) },
         { nombre: 'Entradas (Ticketmaster)', nota: 'Espectáculos y eventos con entradas oficiales.', url: `https://www.ticketmaster.es/search?q=${enc('terror ' + dest)}` },
         { nombre: 'Experiencias internacionales', nota: 'Haunted houses, horror shows y ghost experiences (fuera de España).', url: google(`haunted house horror experience escape room ${dest} tickets`) },
-        { nombre: 'Festivales y eventos de terror', nota: 'Festivales de cine de terror, Halloween y noches temáticas.', url: google(`festival terror halloween evento ${dest} ${mes}`) }] }] : [{ grupo: 'Experiencias y espectáculos', items: [
+        { nombre: 'Festivales y eventos de terror', nota: 'Festivales de cine de terror, Halloween y noches temáticas.', url: google(`festival terror halloween evento ${dest} ${mes}`) }] }] : v.tematica === 'misterio' ? [{ grupo: 'Escape rooms, cenas con misterio y juegos de detectives', items: [
+        { nombre: 'Escape rooms', nota: 'Salas de escape cerca del destino, con opiniones y web para reservar.', url: maps(`escape room ${dest}`) },
+        { nombre: 'Cenas con misterio', nota: 'Cenas espectáculo con un crimen que resolver (murder mystery).', url: google(`cena con misterio murder mystery ${dest}`) },
+        { nombre: 'Juegos de detectives por la ciudad', nota: 'City games y gymkanas con pistas al aire libre.', url: google(`juego de detectives por la ciudad city game ${dest}`) },
+        { nombre: 'Rutas de leyendas y enigmas', nota: 'Visitas guiadas de misterio, crímenes y leyendas.', url: google(`ruta guiada misterio leyendas enigmas ${dest}`) },
+        { nombre: 'Entradas (Fever)', nota: 'Experiencias inmersivas y planes originales.', url: google(`site:feverup.com misterio ${dest}`) }] }] : [{ grupo: 'Experiencias y espectáculos', items: [
         { nombre: 'Experiencias temáticas', nota: 'Escape rooms, talleres y experiencias de la temática.', url: maps(`${t.kw.split(' ')[0]} experiencia ${dest}`) },
         { nombre: 'Espectáculos', nota: 'Espectáculos relacionados con la temática en tus fechas.', url: google(`espectáculo ${t.kw} ${dest} ${mes}`) }] }]),
+      { grupo: 'Lo que cuentan en foros, redes y noticias', items: [
+        { nombre: 'Foros de viajeros', nota: 'Reddit, Tripadvisor, Los Viajeros y Minube: experiencias reales y consejos.', url: google(`${t.kw.split(' ').slice(0, 2).join(' ')} ${dest} (site:reddit.com OR site:tripadvisor.es OR site:losviajeros.com OR site:minube.com)`) },
+        { nombre: 'Redes sociales', nota: 'Publicaciones de Instagram, TikTok y Facebook sobre la temática en el destino.', url: google(`${t.kw.split(' ').slice(0, 2).join(' ')} ${dest} (site:instagram.com OR site:tiktok.com OR site:facebook.com)`) },
+        { nombre: 'Noticias', nota: 'Novedades, aperturas y eventos recientes.', url: 'https://www.google.com/search?hl=es&tbm=nws&q=' + enc(`${t.kw.split(' ').slice(0, 2).join(' ')} ${dest}`) },
+        { nombre: 'A nivel mundial (inglés)', nota: 'Lo que recomiendan viajeros de todo el mundo.', url: google(`best ${t.en} ${dest} reddit`) }] },
       { grupo: 'Dónde comer o cenar', items: [
         { nombre: 'Restaurantes temáticos', nota: 'Restaurantes ambientados en la temática.', url: maps(`${t.comer} ${dest}`) },
         { nombre: 'Bares y locales temáticos', nota: 'Bares y cafés con ambientación especial.', url: maps(`${t.bar} ${dest}`) },

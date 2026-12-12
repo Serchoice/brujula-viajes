@@ -28,6 +28,10 @@ async function buildDocx(r) {
         ? [new TextRun({ text: k + ': ', bold: true, size: 21 }), new TextRun({ text: v.join('::'), size: 21 })]
         : [new TextRun({ text: k, size: 21 })] }));
     }
+    for (const x of s.lista || []) {
+      children.push(new Paragraph({ spacing: { before: 80, after: 80 }, border: { bottom: { style: BorderStyle.DOTTED, size: 4, color: 'BBBBBB', space: 4 } },
+        children: [new TextRun({ text: '☐   ', size: 30, font: 'Segoe UI Symbol' }), new TextRun({ text: x || '______________________________________', size: 24, color: x ? '222222' : 'AAAAAA' })] }));
+    }
     if (s.tabla && s.tabla.filas && s.tabla.filas.length) {
       const rows = [new TableRow({ tableHeader: true, children: s.tabla.cabecera.map(h => cell(h, { head: true })) })];
       for (const f of s.tabla.filas) rows.push(new TableRow({ children: f.map(c => cell(c, { right: isNum(c) })) }));

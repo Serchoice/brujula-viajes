@@ -1,21 +1,53 @@
-# Brújula Viajes 1.8 — app de escritorio para Windows 10/11
+# Brújula Viajes 2.1 — app de escritorio para Windows 10/11
 
 ## Instalar
-- **BrujulaViajes-Instalador-1.8.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
-- **BrujulaViajes-Portable-1.8.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
+- **BrujulaViajes-Instalador-2.1.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
+- **BrujulaViajes-Portable-2.1.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
 
 Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la primera vez: pulsa **"Más información" → "Ejecutar de todas formas"**.
 
 ## Qué hace
 1. **Cuestionario de viaje** (5 pasos): nombre, fechas, personas, origen, temática, transporte, uno o varios destinos, nacional/internacional, detalles, tipo de alojamiento y servicios, precios mín./máx., estancia mínima, habitaciones, rutas por la naturaleza, restaurantes y presupuesto.
 2. **Buscadores** con tus datos ya rellenados (alojamiento, trenes, vuelos, coche de alquiler, actividades). Se abren en un navegador dentro de la app para reservar; el botón **"➕ Guardar en mi viaje"** apunta la opción y su precio.
-3. **Ruta y gasolina**: km y tiempo por tramo, mapa, y coste de combustible con el precio medio real del día (Ministerio).
-4. **Viaje temático** (terror, medieval, cine, gastronomía, vino, naturaleza, Navidad, arte u otra): imprescindibles, rutas con guía, dónde comer, y en terror: escape rooms, pasajes del terror y espectáculos.
+3. **Ruta y gasolina**: km y tiempo por tramo, mapa de Google Maps, y coste de combustible con el precio medio real del día (Ministerio).
+4. **Viaje temático** (terror, misterio, medieval, cine, gastronomía, vino, naturaleza, Navidad, arte u otra): imprescindibles, rutas con guía, dónde comer, y en terror: escape rooms, pasajes del terror y espectáculos.
 5. **Rutas y naturaleza**: cascadas, monumentos naturales, miradores, senderos… con distancia, longitud máxima, a pie/coche y dificultad.
 6. **Restaurantes y bares**: distancia, teléfono, carta/web, vegano/vegetariano/sin gluten/sin lactosa, aptos para niños, y búsquedas por precio.
 7. **Presupuesto** y **informes** (resumen, detallado y para agente de viajes) en **PDF o Word**, o impresos.
-8. **Chollos e ideas**: ofertas recientes y buscadores "a cualquier lugar".
-9. Lista de equipaje automática, tiempo en destino, copia de seguridad.
+8. **Cupones**: busca códigos y promociones del destino en foros, webs de cupones, blogs y redes.
+9. **Chollos e ideas**: ofertas recientes y buscadores "a cualquier lugar".
+10. Lista de equipaje editable (con informe para imprimir y tachar), tiempo en destino, copia de seguridad.
+
+## Cómo instalar esta versión
+- **Instalador**: doble clic en **UNIR-E-INSTALAR.bat**. Une las 5 partes y abre el instalador, que actualiza la versión que ya tienes (tus viajes se conservan).
+- **Portátil**: doble clic en **UNIR-Y-ABRIR-PORTATIL.bat**.
+
+## Novedades 2.1
+- **Informes corregidos**:
+  - En el informe detallado, en Traslados solo aparece la opción que has elegido (antes salían todas). En el resto de categorías también sale solo lo elegido o reservado; si en alguna aún no has elegido nada, se muestran las opciones guardadas. El informe para la agencia sigue mostrando todas las alternativas.
+  - Coche de alquiler a 0 €: pasaba porque las agencias que encuentra “Búscalo por mí” no traen precio y se guardaban con 0 €. Ahora, al pulsar “⭐ Elegir” en una opción sin precio, la app te pregunta cuánto cuesta (con el botón “Comparar precios” a mano). Las que siguen sin precio aparecen como “Precio pendiente”, nunca como 0 €, con un botón “💶 Poner precio”.
+  - Traslados a 0 €: al elegir el coche de alquiler como traslado se guardaba un gasto de 0 € porque la gasolina ya estaba en otra partida. Ahora el traslado muestra su importe real (alquiler + gasolina, p. ej. 378 € + gasolina) y explica en qué partidas se suma, sin contarlo dos veces. Si el coche elegido aún no tiene precio, la app te lo pide. Los viajes que ya tenías se corrigen solos al abrir la app.
+- **Ideas de actividades investigadas** (pestaña Viaje temático, para cualquier temática): con el botón “🔎 Investigar ideas” la app busca a fondo en eventos, webs de entradas (GetYourGuide, Civitatis, Tiqets, Fever, Atrápalo, Viator), foros (Reddit, Tripadvisor, Los Viajeros, Minube), redes sociales (Instagram, TikTok, Facebook), noticias, blogs de todo el mundo (también en inglés) y YouTube. Lee las páginas más prometedoras para sacar precios y te muestra cada idea con precio (o aproximado, convertido a euros), botón de entradas, imágenes, vídeos y la fuente. “➕ Añadir al viaje” la guarda en Actividades con su precio. Usa unas 8 búsquedas de SerpApi y el resultado se guarda en el viaje.
+- **Nueva temática “🕵️ Misterio y enigmas”**: imprescindibles por destino, escape rooms, cenas con misterio, juegos de detectives y rutas de leyendas. Todas las temáticas tienen además enlaces a foros, redes, noticias y recomendaciones internacionales.
+- **Alojamiento → servicios**: elige si los servicios son **preferentes** (salen primero los alojamientos que los tienen) u **obligatorios** (solo alojamientos con todos ellos). “Personas por habitación” ahora dice “Personas por habitación, si buscas un hotel”.
+- **Cuestionario**: puedes pinchar en los botones de arriba (1. El viaje, 2. Destino y transporte…) para ir a cualquier paso sin usar Siguiente/Anterior. Al guardar se revisan todos los pasos.
+- **Viajes en avión**: la pestaña “Ruta y gasolina” pasa a ser “✈️ Distancia y vuelo”, con solo los km en avión y el tiempo de vuelo habitual (y la duración del vuelo elegido). Si alquilas coche en destino, ahí sigue el cálculo de su gasolina.
+- **“O búscalo tú en las webs”** es ahora un desplegable (cerrado por defecto) en Alojamiento, Vuelos, Alquiler coche y Actividades. La app recuerda si lo dejas abierto.
+- **Restaurantes y bares → 🎭 Locales temáticos**: filtro para buscar solo restaurantes, bares y cafés temáticos (terror, fantasía, cine, misterio u otra temática que escribas). Se marcan con la etiqueta “🎭 Temático” y salen primero.
+- **Equipaje**: añade lo que quieras (también con Enter) y quita cualquier elemento con ✕ (se puede recuperar). La lista va por grupos (documentación, ropa, aseo, tecnología…).
+- **Informe “🧳 Lista de equipaje”** (en Informes y en la pestaña Equipaje): para imprimir o exportar a PDF/Word, con casillas vacías para tachar a mano y líneas en blanco para añadir cosas.
+- **Copia de seguridad y punto de restauración**: el código de la v2.0 está guardado en GitHub (repositorio privado brujula-viajes, rama v2.0-restauracion) y la v2.1 en la rama principal.
+
+## Novedades 2.0
+- **Ruta y gasolina con Google Maps**: el mapa de la ruta es ahora un mapa de Google Maps dentro de la app, con el recorrido (incluidas las paradas y la vuelta). Se puede mover, hacer zoom y ver en satélite. No necesita clave. Aparece en cuanto hay origen y destino. Si algún día Google no cargara, el botón "Ver mapa alternativo" muestra el mapa abierto de antes.
+- **Nueva pestaña "🎟️ Cupones"** (junto a Restaurantes y bares). Con el botón "Buscar cupones" la app:
+  - Busca en Google publicaciones del último año sobre cupones, códigos promocionales, 2x1 y descuentos del destino: alojamiento, actividades y entradas, restaurantes, tarjetas turísticas y bonos oficiales.
+  - Mira en foros (Reddit, Forocoches, Los Viajeros, Tripadvisor, Mediavida, Minube), webs de cupones (Chollometro, Groupon, Atrápalo, Cuponation, Picodi), blogs, webs oficiales de turismo y publicaciones abiertas de Instagram, Facebook, X y TikTok.
+  - Busca también cupones del alojamiento, actividades, restaurantes y coche que ya hayas elegido en el viaje.
+  - Lee cada página a fondo (hasta 24), saca los códigos, el descuento y la fecha de caducidad, y los clasifica: **Vigente** (con fecha de caducidad aún válida), **Probable** (publicado en los últimos 3 meses o repetido en varias fuentes), **Dudoso** (antiguo, sin fecha, caduca antes del viaje o no menciona tu destino) y **Caducado**.
+  - Te da un resumen con lo más prometedor, cada cupón con su fuente, tipo de fuente y fecha, botón para copiar el código, ver la fuente y "Guardar en mi viaje". Al final, la lista de todas las publicaciones revisadas.
+  - Usa la clave de SerpApi de Ajustes. Cada búsqueda gasta entre 8 y 14 consultas (el plan gratis tiene 250 al mes).
+  - Límites: Instagram, Facebook y TikTok no dejan leer sus páginas, así que de ellas solo se ve el texto que Google tiene indexado. Ningún buscador puede garantizar que un código siga activo: pruébalo al pagar.
 
 ## Novedades 1.9
 - Rutas con varias paradas: en el cuestionario indicas cuántas noches duermes en cada parada (0 = solo de paso, sin pernoctar). En Alojamiento la búsqueda va parada a parada: primero la primera, con sus fechas y el precio de sus noches, luego la siguiente. Las paradas sin noche no piden alojamiento. El Resumen muestra cada alojamiento con su parada, fechas y noches.

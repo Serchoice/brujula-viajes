@@ -224,7 +224,8 @@ async function webTexto(url) {
   const titulo = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '';
   const cuerpo = html.replace(/<(script|style|noscript|svg|header|footer|nav|aside)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/li>|<\/h\d>/gi, '\n').replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#8217;|&rsquo;/g, '’').replace(/&#[0-9]+;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n');
-  return { titulo, texto: cuerpo.slice(0, 60000), tipo: 'web' };
+  const imagen = (html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || [])[1] || '';
+  return { titulo, texto: cuerpo.slice(0, 60000), tipo: 'web', imagen: /^https:\/\//.test(imagen) ? imagen : '' };
 }
 
 // Precios medios de carburantes en España (Ministerio, datos en tiempo real)
