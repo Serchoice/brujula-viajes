@@ -288,12 +288,19 @@ async function deals(feeds) {
 }
 
 // ---------- Exportación de informes ----------
-async function exportPdf(html, nombre) {
+async function exportPdf(html, nombre, opts) {
   const { canceled, filePath } = await dialog.showSaveDialog(mainWin, { title: 'Guardar informe en PDF', defaultPath: nombre + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (canceled) return { ok: false };
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-  const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
+  const pie = opts && opts.pie;
+  const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Itinerario: página a sangre con fondo crema y pie con el título y el número de página
+  const pdf = await w.webContents.printToPDF(pie ? {
+    pageSize: 'A4', printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true, margins: { top: 0, bottom: 0.5, left: 0, right: 0 },
+    headerTemplate: '<span></span>',
+    footerTemplate: `<div style="width:100%;height:100%;margin:0;padding:0 15mm 0;background:#faf6ef;-webkit-print-color-adjust:exact;font-family:Segoe UI,Arial,sans-serif;font-size:7.5pt;color:#8a8f87;display:flex;justify-content:space-between;align-items:center;border-top:0"><span>${esc(pie)}</span><span class="pageNumber"></span></div>`
+  } : { pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
   w.destroy();
   fs.writeFileSync(filePath, pdf);
   shell.openPath(filePath);
@@ -328,7 +335,7 @@ ipcMain.handle('serp:search', (_e, p) => serpSearch(p));
 ipcMain.handle('web:texto', (_e, u) => webTexto(u));
 ipcMain.handle('fuel:prices', (_e, force) => { if (force) { const d = loadData(); if (d.cache) delete d.cache.fuel; saveData(d); } return fuelPrices(); });
 ipcMain.handle('deals:get', (_e, feeds) => deals(feeds));
-ipcMain.handle('export:pdf', (_e, html, nombre) => exportPdf(html, nombre));
+ipcMain.handle('export:pdf', (_e, html, nombre, opts) => exportPdf(html, nombre, opts));
 ipcMain.handle('export:docx', (_e, report, nombre) => exportDocx(report, nombre));
 ipcMain.handle('export:print', (_e, html) => printHtml(html));
 ipcMain.handle('backup:export', async () => {

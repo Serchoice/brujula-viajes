@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   overpass: q => ipcRenderer.invoke('osm:overpass', q),
   fuel: force => ipcRenderer.invoke('fuel:prices', force),
   deals: feeds => ipcRenderer.invoke('deals:get', feeds),
-  exportPdf: (html, n) => ipcRenderer.invoke('export:pdf', html, n),
+  exportPdf: (html, n, o) => ipcRenderer.invoke('export:pdf', html, n, o),
   exportDocx: (r, n) => ipcRenderer.invoke('export:docx', r, n),
   print: html => ipcRenderer.invoke('export:print', html),
   backupExport: () => ipcRenderer.invoke('backup:export'),

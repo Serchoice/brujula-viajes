@@ -69,8 +69,8 @@ document.addEventListener('click', e => {
 ACT.abrir = el => (aj().navExterno ? bridge.openExternal(el.dataset.url) : bridge.openBrowser(el.dataset.url, el.dataset.titulo));
 ACT.externo = el => bridge.openExternal(el.dataset.url);
 ACT.copiar = el => { bridge.copy(el.dataset.texto); toast('📋 Copiado al portapapeles'); };
-ACT.verViaje = el => ir('viaje', { viajeId: el.dataset.id, tab: 'resumen', destSel: 0 });
-ACT.tab = el => { S.tab = el.dataset.tab; render(); };
+ACT.verViaje = el => ir('viaje', { viajeId: el.dataset.id, tab: 'resumen', destSel: 0, itin: false });
+ACT.tab = el => { S.tab = el.dataset.tab; S.itin = false; render(); };
 
 // ------------------------------------------------------------------ Inicio
 function vInicio() {
@@ -617,28 +617,41 @@ function tPresupuesto(v, enResumen) {
 }
 
 // --------- Informes
-function tInformes() {
+function tInformes(v) {
+  if (S.itin && window.Itinerario) return Itinerario.panel(v);
   const tipos = [
     ['resumen', '📄 Informe resumido', 'Total del viaje, por persona y por noche, con los importes por categoría.'],
-    ['detallado', '📊 Informe detallado', 'Desglose completo: cada opción, ruta, combustible, porcentajes y reparto.'],
+    ['detallado', '🧭 Informe detallado (itinerario)', 'Como el de Tragacete: portada, tu escapada de un vistazo, el tiempo, el plan hora a hora de cada día, dónde comer, qué ver, equipaje, presupuesto y comprobaciones.'],
     ['agente', '🤝 Informe para agente de viajes', 'Documento completo con datos, preferencias, opciones y enlaces para que una agencia organice el viaje.'],
     ['equipaje', '🧳 Lista de equipaje', 'Tu lista de la pestaña Equipaje con casillas vacías para imprimirla y tachar a mano lo que ya llevas.']
   ];
   return `<div class="tarjetas">${tipos.map(([k, t, d]) => `<div class="tarjeta"><div class="franja"></div><h3>${t}</h3><p class="meta">${d}</p>
-    <div class="acciones"><button class="btn sec peq" data-act="verInf" data-k="${k}">👁 Ver</button><button class="btn peq" data-act="pdfInf" data-k="${k}">PDF</button><button class="btn peq" data-act="docInf" data-k="${k}">Word</button><button class="btn sec peq" data-act="printInf" data-k="${k}">🖨 Imprimir</button></div></div>`).join('')}</div>
+    <div class="acciones">${k === 'detallado' ? `<button class="btn peq" data-act="itinAbrir">🧭 Preparar itinerario${v && v.itin && v.itin.revisado ? ' ✓' : ''}</button>` : ''}<button class="btn sec peq" data-act="verInf" data-k="${k}">👁 Ver</button><button class="btn peq" data-act="pdfInf" data-k="${k}">PDF</button><button class="btn peq" data-act="docInf" data-k="${k}">Word</button><button class="btn sec peq" data-act="printInf" data-k="${k}">🖨 Imprimir</button></div></div>`).join('')}</div>
     ${!aj().nombreContacto ? '<div class="info" style="margin-top:16px">💡 Añade tu nombre y teléfono en <a href="#" data-act="irAjustes">Ajustes</a> para que aparezcan en el informe para el agente de viajes.</div>' : ''}`;
 }
 const informe = k => Informes[k](viaje(), aj());
-const nombreArchivo = k => ({ resumen: 'Resumen', detallado: 'Informe detallado', agente: 'Solicitud agencia', equipaje: 'Lista de equipaje' }[k] + ' - ' + (viaje().nombre || 'viaje')).replace(/[\\/:*?"<>|]/g, '');
-ACT.verInf = el => {
-  const h = Informes.html(informe(el.dataset.k));
+const nombreArchivo = k => ({ resumen: 'Resumen', detallado: 'Itinerario detallado', agente: 'Solicitud agencia', equipaje: 'Lista de equipaje' }[k] + ' - ' + (viaje().nombre || 'viaje')).replace(/[\\/:*?"<>|]/g, '');
+// El informe detallado sigue el modelo del itinerario de Tragacete (itinerario.js)
+const htmlInf = async k => k === 'detallado' && window.Itinerario ? (await Itinerario.generar(viaje())).html : Informes.html(informe(k));
+// Antes de exportar el detallado por primera vez, la app te hace las preguntas del itinerario
+const faltaItin = el => el.dataset.k === 'detallado' && !el.dataset.directo && window.Itinerario && !(viaje().itin && viaje().itin.revisado) && !S.itin;
+const abrirItin = () => { document.querySelectorAll('.modal-fondo').forEach(m => m.remove()); S.itin = true; render(); toast('🧭 Antes de exportar, responde estas preguntas para que el itinerario quede completo. Lo que no sepas, déjalo en blanco.', 7000); };
+ACT.verInf = async el => {
+  const h = await htmlInf(el.dataset.k);
   const m = modal(`<h2>Vista previa</h2><iframe sandbox="" style="width:100%;height:65vh;border:0;background:#fff;border-radius:6px"></iframe><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-act="pdfInf" data-k="${el.dataset.k}">PDF</button><button class="btn" data-act="docInf" data-k="${el.dataset.k}">Word</button></div>`);
   m.querySelector('.modal').style.width = 'min(1000px,95vw)';
   m.querySelector('iframe').srcdoc = h; m.querySelector('[data-r]').onclick = () => m.remove();
 };
-ACT.pdfInf = async el => { const r = await bridge.exportPdf(Informes.html(informe(el.dataset.k)), nombreArchivo(el.dataset.k)); if (r.ok) toast('📄 PDF guardado en ' + esc(r.filePath), 5000); };
-ACT.docInf = async el => { const r = await bridge.exportDocx(informe(el.dataset.k), nombreArchivo(el.dataset.k)); if (r.ok) toast('📝 Word guardado en ' + esc(r.filePath), 5000); };
-ACT.printInf = el => bridge.print(Informes.html(informe(el.dataset.k)));
+ACT.pdfInf = async el => {
+  if (faltaItin(el)) return abrirItin();
+  const k = el.dataset.k, it = k === 'detallado' && window.Itinerario;
+  if (it) toast('⏳ Preparando el itinerario (consultando el tiempo)…', 2500);
+  const doc = it ? await Itinerario.generar(viaje()) : null;
+  const r = await bridge.exportPdf(doc ? doc.html : Informes.html(informe(k)), nombreArchivo(k), doc ? { pie: doc.pie } : undefined);
+  if (r.ok) toast('📄 PDF guardado en ' + esc(r.filePath), 5000);
+};
+ACT.docInf = async el => { if (faltaItin(el)) return abrirItin(); const k = el.dataset.k; const rep = k === 'detallado' && window.Itinerario ? await Itinerario.generarInforme(viaje()) : informe(k); const r = await bridge.exportDocx(rep, nombreArchivo(k)); if (r.ok) toast('📝 Word guardado en ' + esc(r.filePath), 5000); };
+ACT.printInf = async el => { if (faltaItin(el)) return abrirItin(); bridge.print(await htmlInf(el.dataset.k)); };
 ACT.irAjustes = () => ir('ajustes');
 
 // --------- Equipaje (lista sugerida + lo que añadas; puedes quitar cualquier elemento)
@@ -765,7 +778,7 @@ ACT.importarDatos = async () => { if (!(await confirmar('Restaurar una copia ree
 
 // ------------------------------------------------------------------ Ayuda
 function vAcerca() {
-  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.2</div></div></div>
+  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.3</div></div></div>
   <div class="panel"><ol style="line-height:1.9">
     <li><b>Crea un viaje</b> y responde al cuestionario: fechas, personas, transporte, destinos, alojamiento, servicios y precios.</li>
     <li><b>Busca</b> en cada pestaña (alojamiento, trenes, vuelos, alquiler, actividades). Los buscadores se abren con tus datos rellenados en el navegador interno, donde puedes reservar sin salir de la app.</li>

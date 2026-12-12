@@ -1,8 +1,8 @@
-# Brújula Viajes 2.2 — app de escritorio para Windows 10/11
+# Brújula Viajes 2.3 — app de escritorio para Windows 10/11
 
 ## Instalar
-- **BrujulaViajes-Instalador-2.2.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
-- **BrujulaViajes-Portable-2.2.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
+- **BrujulaViajes-Instalador-2.3.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
+- **BrujulaViajes-Portable-2.3.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
 
 Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la primera vez: pulsa **"Más información" → "Ejecutar de todas formas"**.
 
@@ -21,6 +21,11 @@ Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la p
 ## Cómo instalar esta versión
 - **Instalador**: doble clic en **UNIR-E-INSTALAR.bat**. Une las 5 partes y abre el instalador, que actualiza la versión que ya tienes (tus viajes se conservan).
 - **Portátil**: doble clic en **UNIR-Y-ABRIR-PORTATIL.bat**.
+
+## Novedades 2.3
+- **Informe detallado como el itinerario de Tragacete**: en Informes, el “Informe detallado” se exporta ahora en PDF con el mismo diseño: portada con el título, las fechas y los viajeros; “Tu escapada de un vistazo” (fechas, alojamiento, viaje y presupuesto, el tiempo en una frase y la agenda de cada día); “El tiempo” con la previsión por franjas y qué significa para el plan; una página por día con su horario (trayectos, paradas, visitas, excursiones, comidas, hotel), amanecer y atardecer; “Dónde comer”; “Qué ver” con el plan B; y “Antes de salir” con equipaje, mini-retos para los niños, presupuesto, comprobaciones, teléfonos útiles y enlaces. Lleva pie con el título y el número de página. También en Word, Ver e Imprimir.
+- **La app te pregunta lo necesario**: botón “🧭 Preparar itinerario” (y se abre solo la primera vez que exportas). Pregunta el título, los nombres de los viajeros, desde dónde y a qué hora salís y volvéis, las paradas del camino, las horas de entrada y salida del alojamiento y de las comidas, qué comen los niños o si hay alergias, el plan B si hace mal tiempo, mini-retos y otras comprobaciones o teléfonos. Con eso propone el horario de cada día con lo que has elegido, y puedes cambiar horas, textos, añadir o quitar cosas. Lo que dejes en blanco se rellena con valores habituales.
+- **El tiempo**: si faltan 14 días o menos, se consulta la previsión al exportar; si falta más, se muestran como referencia los datos reales de esas fechas del año pasado.
 
 ## Novedades 2.2
 - **Reservar con todo ya rellenado**: el botón “🛎️ Reservar ahora” (ahora también en la tabla de alojamiento del Resumen) abre Booking con la localidad, el nombre del alojamiento, las fechas (las de su parada si la ruta tiene varias), adultos, niños con sus edades y habitaciones. Los enlaces de ofertas de Booking y Airbnb que vienen de Google Hoteles también se completan con tus fechas y viajeros. Comprobado en Booking: aparecen el destino, las fechas y “2 adultos · 2 niños” ya puestos.
