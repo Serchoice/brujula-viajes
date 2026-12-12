@@ -177,3 +177,30 @@ details.desplegable[open] > summary .flecha { transform: rotate(180deg); }
 .eq-item .quitar { margin-left: auto; background: none; border: 0; color: var(--texto-2); cursor: pointer; font-size: 14px; opacity: .5; }
 .eq-item:hover .quitar { opacity: 1; color: var(--error); }
 .idea-fuente { font-size: 11px; color: var(--texto-2); }
+
+/* Fichas de alojamiento al estilo Booking */
+.aloj-lista { display: flex; flex-direction: column; gap: 14px; }
+.aloj-card { display: grid; grid-template-columns: 220px 1fr; gap: 16px; background: var(--carbon-2, #33373B); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; padding: 14px; }
+.aloj-foto { position: relative; }
+.aloj-foto img { width: 220px; height: 220px; object-fit: cover; border-radius: 8px; display: block; }
+.aloj-sinfoto { width: 220px; height: 220px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 60px; background: rgba(255,255,255,.05); }
+.aloj-nfotos { position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+.aloj-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.aloj-nombre { margin: 0 0 4px; font-size: 19px; }
+.aloj-nombre a { color: var(--ambar); text-decoration: none; }
+.aloj-nombre a:hover { text-decoration: underline; }
+.aloj-estrellas { color: #FFB700; font-size: 14px; letter-spacing: 1px; }
+.aloj-oferta { display: inline-block; background: #008234; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+.aloj-nota { display: flex; gap: 8px; align-items: center; text-align: right; flex: 0 0 auto; }
+.aloj-puntos { background: #003B95; color: #fff; font-weight: 700; font-size: 16px; padding: 7px 8px; border-radius: 6px 6px 6px 0; min-width: 34px; text-align: center; }
+.aloj-ubic { font-size: 13px; margin: 2px 0 8px; color: var(--texto-2); }
+.aloj-ubic a { color: var(--ambar); }
+.aloj-servicios { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.aloj-servicios span { border: 1px solid rgba(255,255,255,.25); border-radius: 5px; padding: 2px 8px; font-size: 12px; }
+.aloj-cuerpo { display: flex; justify-content: space-between; gap: 14px; }
+.aloj-unidad { border-left: 2px solid rgba(255,255,255,.15); padding-left: 10px; font-size: 13px; line-height: 1.6; flex: 1; }
+.aloj-precio { text-align: right; flex: 0 0 210px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.aloj-tachado { color: var(--error); font-size: 14px; }
+.aloj-importe { font-size: 22px; font-weight: 800; font-family: Montserrat; }
+.aloj-ver { margin-top: 8px; width: 100%; }
+@media (max-width: 900px) { .aloj-card { grid-template-columns: 1fr; } .aloj-foto img, .aloj-sinfoto { width: 100%; height: 200px; } .aloj-cuerpo { flex-direction: column; } .aloj-precio { flex-basis: auto; } }

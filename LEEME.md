@@ -1,8 +1,8 @@
-# Brújula Viajes 2.1 — app de escritorio para Windows 10/11
+# Brújula Viajes 2.2 — app de escritorio para Windows 10/11
 
 ## Instalar
-- **BrujulaViajes-Instalador-2.1.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
-- **BrujulaViajes-Portable-2.1.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
+- **BrujulaViajes-Instalador-2.2.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
+- **BrujulaViajes-Portable-2.2.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
 
 Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la primera vez: pulsa **"Más información" → "Ejecutar de todas formas"**.
 
@@ -21,6 +21,11 @@ Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la p
 ## Cómo instalar esta versión
 - **Instalador**: doble clic en **UNIR-E-INSTALAR.bat**. Une las 5 partes y abre el instalador, que actualiza la versión que ya tienes (tus viajes se conservan).
 - **Portátil**: doble clic en **UNIR-Y-ABRIR-PORTATIL.bat**.
+
+## Novedades 2.2
+- **Reservar con todo ya rellenado**: el botón “🛎️ Reservar ahora” (ahora también en la tabla de alojamiento del Resumen) abre Booking con la localidad, el nombre del alojamiento, las fechas (las de su parada si la ruta tiene varias), adultos, niños con sus edades y habitaciones. Los enlaces de ofertas de Booking y Airbnb que vienen de Google Hoteles también se completan con tus fechas y viajeros. Comprobado en Booking: aparecen el destino, las fechas y “2 adultos · 2 niños” ya puestos.
+- **Niños y sus edades**: en el primer paso del cuestionario indicas cuántos de los viajeros son niños y la edad de cada uno. Se usan para rellenar Booking, Airbnb, Kayak, Google Hoteles, Skyscanner y los vuelos, y en las búsquedas automáticas de hoteles y vuelos (los precios dependen de la edad). Aparecen también en los informes.
+- **Resultados de alojamiento al estilo Booking**: cada resultado de “Búscalo por mí” se ve como una ficha de Booking: foto, nombre y estrellas, nota sobre 10 con su texto (“Muy bien 8,2”) y número de comentarios, localidad con enlace al mapa y distancia al centro, servicios, tipo de alojamiento y lo que incluye (dormitorios, baños, camas, para cuántas personas), precio total para tus noches y tu grupo, con el precio habitual tachado cuando hay oferta, y el botón “Ver disponibilidad”, que abre ese alojamiento en Booking ya rellenado. Los datos vienen de Google Hoteles (Booking no ofrece sus datos a otras apps).
 
 ## Novedades 2.1
 - **Informes corregidos**:

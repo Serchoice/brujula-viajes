@@ -295,7 +295,7 @@ function tResumenFinal(v) {
   const b = Calc.presupuesto(v);
   const its = v.items || [];
   const elegidos = cat => Calc.unicos(its.filter(i => i.cat === cat && (i.estado === 'elegida' || i.estado === 'reservada')));
-  const fila = (i, modoDist) => { const d = modoDist === 'aloj' ? distAloj(v, i) : distDestino(v, i); return `<tr><td><b>${esc(i.concepto)}</b>${i.paradaNombre ? ` <span class="etiqueta">📍 ${esc(i.paradaNombre)}${i.fechaFin ? ' · ' + Calc.fecha(i.fecha) + ' → ' + Calc.fecha(i.fechaFin) : ''}</span>` : ''}${i.estado === 'reservada' ? ' <span class="etiqueta verde">Reservado</span>' : ''}${i.fecha && !i.fechaFin ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}</td><td>${i.telefono ? '📞 ' + esc(i.telefono) : '<span class="sub">—</span>'}</td><td>${i.direccion ? esc(i.direccion) : '<span class="sub">—</span>'}</td><td class="num">${d != null ? d.toFixed(1) + ' km' : '—'}</td><td class="num">${Calc.eur(Calc.itemTotal(i, v))}<div class="sub" style="font-size:11px">${i.cat === 'alojamiento' ? (() => { const n = Math.max(1, i.nochesParada != null ? +i.nochesParada : Calc.noches(v)); return Calc.eur(Calc.itemTotal(i, v) / n) + '/noche × ' + n + ' noche' + (n > 1 ? 's' : '') + ' · '; })() : ''}${i.estado === 'reservada' ? 'fijo' : 'aproximado'}</div></td></tr>`; };
+  const fila = (i, modoDist) => { const d = modoDist === 'aloj' ? distAloj(v, i) : distDestino(v, i); return `<tr><td><b>${esc(i.concepto)}</b>${i.paradaNombre ? ` <span class="etiqueta">📍 ${esc(i.paradaNombre)}${i.fechaFin ? ' · ' + Calc.fecha(i.fecha) + ' → ' + Calc.fecha(i.fechaFin) : ''}</span>` : ''}${i.estado === 'reservada' ? ' <span class="etiqueta verde">Reservado</span>' : i.cat === 'alojamiento' ? ` <button class="btn peq" data-act="reservarAloj" data-id="${i.id}" title="Se abre Booking con tus fechas y viajeros">🛎️ Reservar ahora</button>` : ''}${i.fecha && !i.fechaFin ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}</td><td>${i.telefono ? '📞 ' + esc(i.telefono) : '<span class="sub">—</span>'}</td><td>${i.direccion ? esc(i.direccion) : '<span class="sub">—</span>'}</td><td class="num">${d != null ? d.toFixed(1) + ' km' : '—'}</td><td class="num">${Calc.eur(Calc.itemTotal(i, v))}<div class="sub" style="font-size:11px">${i.cat === 'alojamiento' ? (() => { const n = Math.max(1, i.nochesParada != null ? +i.nochesParada : Calc.noches(v)); return Calc.eur(Calc.itemTotal(i, v) / n) + '/noche × ' + n + ' noche' + (n > 1 ? 's' : '') + ' · '; })() : ''}${i.estado === 'reservada' ? 'fijo' : 'aproximado'}</div></td></tr>`; };
   const tabla = (titulo, lst, vacio, modoDist) => `<div class="panel"><h3 style="margin-top:0">${titulo}</h3>${lst.length ? `<table class="tabla"><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th class="num">${modoDist === 'aloj' ? 'Distancia desde el alojamiento' : ((v.destinos || []).filter(Boolean).length > 1 ? 'Distancia al destino más cercano' : 'Distancia al centro de ' + esc(((v.destinos || []).filter(Boolean)[0] || 'destino').split(',')[0]))}</th><th class="num">Importe</th></tr></thead><tbody>${lst.map(i => fila(i, modoDist)).join('')}</tbody></table>` : `<p class="sub">${vacio}</p>`}</div>`;
   const fijo = its.filter(i => i.estado === 'reservada').reduce((s, i) => s + Calc.itemTotal(i, v), 0);
   const comidasTxt = planActivo(v) ? (() => { const s = seccionComidas(v); return `<div class="panel"><h3 style="margin-top:0">🍽️ Comidas por día</h3><table class="tabla"><thead><tr>${s.tabla.cabecera.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${s.tabla.filas.map(f => `<tr>${f.map((c, i) => `<td class="${i === 5 ? 'num' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}<tr class="total"><td colspan="5">Total comidas</td><td class="num">${s.tabla.total[5]}</td></tr></tbody></table></div>`; })() : '';
@@ -314,20 +314,28 @@ function tResumenFinal(v) {
 
 // ================= RESERVAR ALOJAMIENTO =================
 function enlacesReserva(v, it) {
-  const dest = (v.destinos || []).filter(Boolean)[0] || '';
+  // Fechas de su parada (en rutas con varios destinos) y localidad del alojamiento
+  const vp = it.parada != null ? Calc.vParada(v, it.parada) : v;
+  const dest = it.paradaNombre || (v.destinos || []).filter(Boolean)[0] || '';
+  const loc = it.localidad || dest.split(',')[0];
+  const ss = it.concepto + (loc && !new RegExp(loc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(it.concepto) ? ', ' + loc : '');
   const q = encodeURIComponent(it.concepto + (dest ? ' ' + dest : ''));
-  const ad = Math.max(1, +v.personas || 1), f = v.ida && v.vuelta;
-  const out = (it.ofertas || []).map(o => ({ nombre: o.fuente + (o.oficial ? ' (web oficial)' : ''), url: o.url, precio: o.total || (o.noche ? o.noche * Math.max(1, Calc.noches(v)) : null), nota: o.noche ? Calc.eur(o.noche) + '/noche' : '' }));
-  if (it.url && !out.some(o => o.url === it.url)) out.push({ nombre: 'Web del alojamiento', url: it.url, nota: 'Reservar directo a veces sale más barato' });
-  out.push({ nombre: 'Booking.com', url: `https://www.booking.com/searchresults.es.html?ss=${q}${f ? `&checkin=${v.ida}&checkout=${v.vuelta}` : ''}&group_adults=${ad}&no_rooms=1`, nota: 'Busca este alojamiento con tus fechas' });
-  out.push({ nombre: 'Google Hoteles', url: `https://www.google.com/travel/search?q=${q}${f ? `&checkin=${v.ida}&checkout=${v.vuelta}` : ''}&adults=${ad}&hl=es&curr=EUR`, nota: 'Compara precios de varias webs' });
+  const g = Calc.grupo(v), f = vp.ida && vp.vuelta;
+  const out = [{ nombre: 'Booking.com', url: Calc.urlBooking(vp, ss), nota: 'Se abre ya rellenado: ' + (f ? Calc.fecha(vp.ida) + ' → ' + Calc.fecha(vp.vuelta) + ', ' : '') + Calc.txtGrupo(v) + ', ' + g.habs + (g.habs > 1 ? ' habitaciones' : ' habitación') }];
+  (it.ofertas || []).forEach(o => {
+    const url = Calc.completarEnlace(vp, o.url), directo = url !== o.url || /booking\.com|airbnb\./.test(url);
+    out.push({ nombre: o.fuente + (o.oficial ? ' (web oficial)' : ''), url, precio: o.total || (o.noche ? o.noche * Math.max(1, Calc.noches(vp)) : null),
+      nota: [o.noche ? Calc.eur(o.noche) + '/noche' : '', directo ? 'con tus fechas y viajeros' : 'enlace de la oferta de Google: comprueba fechas y personas al abrirlo'].filter(Boolean).join(' · ') });
+  });
+  if (it.url && !out.some(o => o.url === it.url)) { const u = Calc.completarEnlace(vp, it.url); out.push({ nombre: 'Web del alojamiento', url: u, nota: 'Reservar directo a veces sale más barato' + (u === it.url ? ' (en su web tendrás que poner las fechas y personas)' : '') }); }
+  out.push({ nombre: 'Google Hoteles', url: `https://www.google.com/travel/search?q=${q}${f ? `&checkin=${vp.ida}&checkout=${vp.vuelta}` : ''}&adults=${g.adultos}${g.ninos ? '&children=' + g.ninos : ''}&hl=es&curr=EUR`, nota: 'Compara precios de varias webs' });
   if (it.telefono) out.push({ nombre: 'Llamar: ' + it.telefono, tel: it.telefono, nota: 'Reserva por teléfono' });
   return out;
 }
 ACT.reservarAloj = el => {
   const v = viaje(), it = (v.items || []).find(i => i.id === el.dataset.id); if (!it) return toast('No encuentro ese alojamiento en tu viaje');
   const ops = enlacesReserva(v, it);
-  const m = modal(`<h2>🛎️ Reservar ${esc(it.concepto)}</h2><p class="sub">${v.ida ? 'Del ' + Calc.fecha(v.ida) + ' al ' + Calc.fecha(v.vuelta) + ' · ' : ''}${Math.max(1, +v.personas || 1)} personas. Elige dónde reservar: se abre en el navegador de la app para que completes la reserva y el pago tú mismo.</p>
+  const m = modal(`<h2>🛎️ Reservar ${esc(it.concepto)}</h2><p class="sub">${v.ida ? 'Del ' + Calc.fecha(v.ida) + ' al ' + Calc.fecha(v.vuelta) + ' · ' : ''}${esc(Calc.txtGrupo(v))}. Elige dónde reservar: se abre en el navegador de la app para que completes la reserva y el pago tú mismo.</p>
     <table class="tabla"><tbody>${ops.map((o, k) => `<tr><td><b>${esc(o.nombre)}</b><div class="sub" style="font-size:12px">${esc(o.nota || '')}</div></td><td class="num">${o.precio ? Calc.eur(o.precio) : ''}</td><td class="num">${o.tel ? `<button class="btn sec peq" data-k="${k}">📋 Copiar teléfono</button>` : `<button class="btn peq" data-k="${k}">Reservar aquí</button>`}</td></tr>`).join('')}</tbody></table>
     <div class="acciones" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">✅ Ya lo he reservado</button></div>`);
   m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const o = ops[+b.dataset.k]; if (o.tel) { bridge.copy(o.tel); toast('📋 Teléfono copiado'); } else bridge.openBrowser(o.url, 'Reservar ' + it.concepto); });

@@ -26,6 +26,42 @@
   }
   // Copia del viaje con las fechas de una parada (para buscar alojamiento solo para esas noches)
   function vParada(v, i) { const ps = paradas(v); if (ps.length <= 1) return v; const p = ps[i || 0] || ps[0]; return Object.assign({}, v, { ida: p.ida, vuelta: p.vuelta, _parada: p }); }
+  // Grupo de viajeros: adultos y niños con sus edades (para rellenar Booking, Airbnb, Google Hoteles, vuelos…)
+  function grupo(v) {
+    const total = Math.max(1, +v.personas || 1);
+    const ninos = Math.max(0, Math.min(total - 1, +v.ninos || 0));
+    const edades = Array.from({ length: ninos }, (_, i) => { const e = parseInt((v.edadesNinos || [])[i], 10); return isFinite(e) ? Math.max(0, Math.min(17, e)) : 8; });
+    const habs = Math.max(1, +v.habitaciones || Math.ceil(total / Math.max(1, +v.personasHab || 2)));
+    return { total, adultos: total - ninos, ninos, edades, habs };
+  }
+  const txtGrupo = v => { const g = grupo(v); return g.adultos + (g.adultos === 1 ? ' adulto' : ' adultos') + (g.ninos ? ', ' + g.ninos + (g.ninos === 1 ? ' niño' : ' niños') + ' (' + g.edades.join(', ') + ' años)' : ''); };
+  // Búsqueda de Booking con destino, fechas, adultos, niños y edades, habitaciones, moneda e idioma
+  function urlBooking(v, ss, extra) {
+    const g = grupo(v), e = encodeURIComponent;
+    return 'https://www.booking.com/searchresults.es.html?ss=' + e(ss || (v.destinos || [])[0] || '') + (v.ida ? '&checkin=' + v.ida : '') + (v.vuelta ? '&checkout=' + v.vuelta : '') +
+      '&group_adults=' + g.adultos + '&group_children=' + g.ninos + g.edades.map(a => '&age=' + a).join('') + '&no_rooms=' + g.habs + '&selected_currency=EUR&lang=es' + (extra || '');
+  }
+  // Añade fechas y viajeros a un enlace de Booking o Airbnb que venga sin ellos (p. ej. ofertas de Google Hoteles)
+  function completarEnlace(v, url) {
+    const g = grupo(v);
+    try {
+      const u = new URL(url);
+      if (/(^|\.)booking\.com$/.test(u.hostname)) {
+        const set = (k, x) => { if (x !== '' && x != null) u.searchParams.set(k, x); };
+        set('checkin', v.ida); set('checkout', v.vuelta); set('group_adults', g.adultos); set('group_children', g.ninos); set('no_rooms', g.habs); set('selected_currency', 'EUR'); set('lang', 'es');
+        u.searchParams.delete('age'); g.edades.forEach(a => u.searchParams.append('age', a));
+        return u.toString();
+      }
+      if (/(^|\.)airbnb\.[a-z.]+$/.test(u.hostname)) {
+        if (v.ida) u.searchParams.set('check_in', v.ida); if (v.vuelta) u.searchParams.set('check_out', v.vuelta);
+        u.searchParams.set('adults', g.adultos); if (g.ninos) u.searchParams.set('children', g.ninos);
+        return u.toString();
+      }
+    } catch { /* enlace no válido */ }
+    return url;
+  }
+  // Parámetros de viajeros para SerpApi
+  const serpGrupo = v => { const g = grupo(v); return Object.assign({ adults: String(g.adultos) }, g.ninos ? { children: String(g.ninos), children_ages: g.edades.join(',') } : {}); };
   const noches = v => { if (!v.ida || !v.vuelta) return 0; return Math.max(0, Math.round((new Date(v.vuelta) - new Date(v.ida)) / 86400000)); };
   const usaCoche = v => v.transporte === 'coche' || v.transporte === 'alquiler';
 
@@ -93,7 +129,7 @@
     const p = [
       'Nombre del viaje::' + (v.nombre || '—'),
       'Fechas::' + fecha(v.ida) + ' → ' + fecha(v.vuelta) + ' (' + noches(v) + ' noches)',
-      'Viajeros::' + (v.personas || 1) + ' personas',
+      'Viajeros::' + (v.personas || 1) + ' personas' + (+v.ninos ? ' (' + txtGrupo(v) + ')' : ''),
       'Origen::' + (v.origen || '—'),
       'Destino(s)::' + ((v.destinos || []).filter(Boolean).join(' → ') || '—') + ' (' + (v.ambito === 'internacional' ? 'internacional' : 'nacional') + ', ' + (v.rutaTipo === 'varios' ? 'ruta con varios destinos' : 'un destino') + ')',
       'Transporte::' + (TRANSPORTE[v.transporte] || '—') + (v.transporte === 'avion' && (v.iataOrigen || v.iataDestino) ? ' (' + (v.iataOrigen || '?') + ' → ' + (v.iataDestino || '?') + ')' : ''),
@@ -257,6 +293,6 @@
     <footer>Generado el ${new Date().toLocaleString('es-ES')} con Brújula Viajes. Precios orientativos: confírmalos al reservar.</footer></body></html>`;
   }
 
-  window.Calc = { pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
+  window.Calc = { grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
   window.Informes = { resumen: informeResumen, detallado: informeDetallado, agente: informeAgente, equipaje: informeEquipaje, html: reportHtml };
 })();

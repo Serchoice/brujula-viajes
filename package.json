@@ -1,7 +1,7 @@
 {
   "name": "brujula-viajes",
   "productName": "Brújula Viajes",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Busca, organiza y presupuesta viajes y escapadas",
   "main": "src/main.js",
   "author": "Sergio M",

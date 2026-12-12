@@ -27,10 +27,10 @@
 
   function ctx(v, destino) {
     const dest = destino || (v.destinos && v.destinos[0]) || '';
-    const adultos = Math.max(1, +v.personas || 1);
-    const habs = Math.max(1, +v.habitaciones || Math.ceil(adultos / Math.max(1, +v.personasHab || 2)));
+    const g = Calc.grupo(v), adultos = g.adultos, habs = g.habs;
     return {
-      dest, origen: v.origen || '', ida: v.ida || '', vuelta: v.vuelta || '', adultos, habs,
+      dest, origen: v.origen || '', ida: v.ida || '', vuelta: v.vuelta || '', adultos, habs, ninos: g.ninos, edades: g.edades, v,
+      kNinos: g.ninos ? '/' + g.ninos + 'children-' + g.edades.join('-') : '', kNinosVuelo: g.ninos ? '/children-' + g.edades.join('-') : '',
       oIata: iata(v.iataOrigen, v.origen), dIata: iata(destino ? '' : v.iataDestino, dest),
       servicios: (v.servicios || []).map(s => SERVICIOS_TXT[s]).filter(Boolean),
       tipos: Calc.tiposAloj(v), tipo: Calc.tiposAloj(v).map(t => TIPO_TXT[t]).filter(Boolean).join(' o ') || 'alojamiento', pmin: v.precioModo === 'rango' ? +v.precioMin || 0 : 0, pmax: v.precioModo === 'rango' ? +v.precioMax || 0 : 0
@@ -45,13 +45,13 @@
       const nflt = c.pmax ? '&nflt=' + enc('price=EUR-' + (c.pmin || 0) + '-' + c.pmax + '-1') : '';
       const list = [
         { nombre: 'Booking.com', etiqueta: 'Más barato primero', nota: 'Hoteles, apartamentos y casas. Ordenado por precio; filtra los servicios en la columna izquierda.',
-          url: `https://www.booking.com/searchresults.es.html?ss=${enc(c.dest)}&checkin=${c.ida}&checkout=${c.vuelta}&group_adults=${c.adultos}&no_rooms=${c.habs}&group_children=0&order=price${nflt}` },
+          url: Calc.urlBooking(v, c.dest, '&order=price' + nflt) },
         { nombre: 'Kayak Hoteles', etiqueta: 'Comparador', nota: 'Compara el mismo hotel en muchas webs de reserva a la vez.',
-          url: `https://www.kayak.es/hotels/${enc(c.dest)}/${c.ida}/${c.vuelta}/${c.adultos}adults?sort=price_a` },
+          url: `https://www.kayak.es/hotels/${enc(c.dest)}/${c.ida}/${c.vuelta}/${c.adultos}adults${c.kNinos}?sort=price_a` },
         { nombre: 'Google Hoteles', etiqueta: 'Comparador', nota: 'Muestra precios de varias webs y enlaza a la web propia del establecimiento.',
           url: `https://www.google.com/travel/search?hl=es&q=${enc(c.tipo + ' en ' + c.dest + ' ' + extras)}` },
         { nombre: 'Airbnb', nota: 'Apartamentos, casas y cabañas de particulares.',
-          url: `https://www.airbnb.es/s/${enc(c.dest)}/homes?checkin=${c.ida}&checkout=${c.vuelta}&adults=${c.adultos}${c.pmin ? '&price_min=' + c.pmin : ''}${c.pmax ? '&price_max=' + c.pmax : ''}` },
+          url: `https://www.airbnb.es/s/${enc(c.dest)}/homes?checkin=${c.ida}&checkout=${c.vuelta}&adults=${c.adultos}${c.ninos ? '&children=' + c.ninos : ''}${c.pmin ? '&price_min=' + c.pmin : ''}${c.pmax ? '&price_max=' + c.pmax : ''}` },
         { nombre: 'Escapada Rural', nota: 'Casas rurales y cabañas en España.', url: google(`site:escapadarural.com ${c.tipo} ${c.dest} ${extras}`) },
         { nombre: 'Clubrural', nota: 'Alojamientos rurales con opiniones.', url: google(`site:clubrural.com ${c.tipo} ${c.dest} ${extras}`) },
         { nombre: 'Campings', nota: 'Campings, bungalows y glamping.', url: google(`camping bungalow ${c.dest} ${extras} reservar`) },
@@ -68,16 +68,16 @@
     vuelos(v, destino) {
       const c = ctx(v, destino);
       const ruta = c.oIata && c.dIata;
-      const q = `Flights from ${c.origen} to ${c.dest} on ${c.ida}` + (c.vuelta ? ` through ${c.vuelta}` : ' one way') + ` ${c.adultos} adults`;
+      const q = `Flights from ${c.origen} to ${c.dest} on ${c.ida}` + (c.vuelta ? ` through ${c.vuelta}` : ' one way') + ` ${c.adultos} adults` + (c.ninos ? ` ${c.ninos} children` : '');
       const list = [
         { nombre: 'Google Flights', etiqueta: 'Más barato', nota: 'Calendario de precios, horarios de salida/llegada y aviso de bajadas.',
           url: `https://www.google.com/travel/flights?hl=es&curr=EUR&q=${enc(q)}` },
         { nombre: 'Skyscanner', etiqueta: 'Comparador', nota: ruta ? 'Compara aerolíneas y agencias. Puedes ver “mes más barato”.' : 'Indica los códigos de aeropuerto en el viaje para rellenar la búsqueda.',
-          url: ruta ? `https://www.skyscanner.es/transporte/vuelos/${c.oIata.toLowerCase()}/${c.dIata.toLowerCase()}/${yymmdd(c.ida)}/${c.vuelta ? yymmdd(c.vuelta) + '/' : ''}?adultsv2=${c.adultos}&cabinclass=economy&rtn=${c.vuelta ? 1 : 0}` : 'https://www.skyscanner.es/' },
+          url: ruta ? `https://www.skyscanner.es/transporte/vuelos/${c.oIata.toLowerCase()}/${c.dIata.toLowerCase()}/${yymmdd(c.ida)}/${c.vuelta ? yymmdd(c.vuelta) + '/' : ''}?adultsv2=${c.adultos}${c.ninos ? '&childrenv2=' + c.edades.join('%7C') : ''}&cabinclass=economy&rtn=${c.vuelta ? 1 : 0}` : 'https://www.skyscanner.es/' },
         { nombre: 'Kayak', nota: 'Ordenado por precio, con filtros de escalas y horarios.',
-          url: ruta ? `https://www.kayak.es/flights/${c.oIata}-${c.dIata}/${c.ida}${c.vuelta ? '/' + c.vuelta : ''}/${c.adultos}adults?sort=price_a` : 'https://www.kayak.es/flights' },
+          url: ruta ? `https://www.kayak.es/flights/${c.oIata}-${c.dIata}/${c.ida}${c.vuelta ? '/' + c.vuelta : ''}/${c.adultos}adults${c.kNinosVuelo}?sort=price_a` : 'https://www.kayak.es/flights' },
         { nombre: 'Momondo', nota: 'Suele encontrar combinaciones de aerolíneas distintas más baratas.',
-          url: ruta ? `https://www.momondo.es/flight-search/${c.oIata}-${c.dIata}/${c.ida}${c.vuelta ? '/' + c.vuelta : ''}/${c.adultos}adults?sort=price_a` : 'https://www.momondo.es/' },
+          url: ruta ? `https://www.momondo.es/flight-search/${c.oIata}-${c.dIata}/${c.ida}${c.vuelta ? '/' + c.vuelta : ''}/${c.adultos}adults${c.kNinosVuelo}?sort=price_a` : 'https://www.momondo.es/' },
         { nombre: 'Ryanair', nota: 'Low cost. La selección de asientos juntos se paga aparte.', url: 'https://www.ryanair.com/es/es' },
         { nombre: 'Vueling', nota: 'Low cost con tarifas que incluyen asiento.', url: 'https://www.vueling.com/es' },
         { nombre: 'Iberia', nota: 'Selección de asiento al reservar o en el check-in.', url: 'https://www.iberia.com/es/' },

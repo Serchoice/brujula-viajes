@@ -102,7 +102,7 @@ function nuevoViaje() {
   const a = aj();
   S.borrador = { nombre: '', ida: '', vuelta: '', personas: 2, transporte: 'coche', rutaTipo: 'unico', ambito: 'nacional', origen: a.origenHabitual || '', destinos: [''],
     detalles: '', iataOrigen: '', iataDestino: '', alojamientos: ['hotel'], servicios: [], precioModo: 'indiferente', precioMin: '', precioMax: '', estancia: '1', nochesMin: 2,
-    personasHab: 2, habitaciones: 1, serviciosModo: 'preferente', alquilerLugar: 'destino', vehiculoTipo: '', idaYVuelta: true, presupuestoMax: '', notas: '', tematica: '', tematicaTexto: '' };
+    ninos: 0, edadesNinos: [], personasHab: 2, habitaciones: 1, serviciosModo: 'preferente', alquilerLugar: 'destino', vehiculoTipo: '', idaYVuelta: true, presupuestoMax: '', notas: '', tematica: '', tematicaTexto: '' };
   ir('editar', { paso: 0 });
 }
 ACT.editar = () => { S.borrador = JSON.parse(JSON.stringify(viaje())); ir('editar', { paso: 0 }); };
@@ -119,7 +119,10 @@ function vEditar() {
     <div class="campo completo"><label class="titulo">Nombre del viaje</label><input type="text" name="nombre" value="${esc(v.nombre)}" placeholder="Ej.: Escapada rural de invierno"></div>
     <div class="campo"><label class="titulo">Fecha de ida</label><input type="date" name="ida" value="${v.ida}" min="${hoy()}"></div>
     <div class="campo"><label class="titulo">Fecha de vuelta</label><input type="date" name="vuelta" value="${v.vuelta}" min="${v.ida || hoy()}"></div>
-    <div class="campo"><label class="titulo">Número de personas</label><input type="number" name="personas" min="1" max="40" value="${v.personas}"></div>
+    <div class="campo"><label class="titulo">Número de personas (en total)</label><input type="number" name="personas" min="1" max="40" value="${v.personas}"></div>
+    <div class="campo"><label class="titulo">De ellas, ¿cuántos niños? (menores de 18)</label><input type="number" name="ninos" min="0" max="${Math.max(0, (+v.personas || 1) - 1)}" value="${+v.ninos || 0}">
+      ${+v.ninos ? `<div class="fila" style="margin-top:8px;flex-wrap:wrap;gap:6px">${Array.from({ length: Math.min(+v.ninos, Math.max(0, (+v.personas || 1) - 1)) }, (_, i) => `<label style="display:flex;align-items:center;gap:4px;font-size:13px">Niño ${i + 1}<select data-edad="${i}" style="width:auto">${Array.from({ length: 18 }, (_, e) => `<option value="${e}" ${String((v.edadesNinos || [])[i] ?? '') === String(e) ? 'selected' : ''}>${e} ${e === 1 ? 'año' : 'años'}</option>`).join('')}<option value="" ${(v.edadesNinos || [])[i] == null || (v.edadesNinos || [])[i] === '' ? 'selected' : ''}>Edad…</option></select></label>`).join('')}</div>
+      <div class="ayuda">Las edades se usan para rellenar Booking, Airbnb, Google Hoteles y los vuelos (los precios y camas dependen de la edad).</div>` : '<div class="ayuda">Si viajáis con niños, indica cuántos y sus edades.</div>'}</div>
     <div class="campo"><label class="titulo">Ciudad de salida (origen)</label><input type="text" name="origen" value="${esc(v.origen)}" placeholder="Ej.: Madrid"></div>
     <div class="campo completo"><label class="titulo">¿Viaje temático?</label>${radios('tematica', Object.assign({ '': 'Sin temática' }, Object.fromEntries(Object.entries(Temas.TEMAS).map(([k, t]) => [k, t.emoji + ' ' + t.nombre])), { personalizada: '✨ Otra temática…' }), v.tematica || '')}
       ${v.tematica === 'personalizada' ? `<input style="margin-top:8px" type="text" name="tematicaTexto" value="${esc(v.tematicaTexto)}" placeholder="Ej.: Harry Potter, Egipto antiguo, jazz, vikingos…">` : ''}
@@ -179,12 +182,13 @@ function leerForm() {
   if (f.querySelector('input[name=alojamientos]')) { v.alojamientos = [...f.querySelectorAll('input[name=alojamientos]:checked')].map(i => i.value); delete v.alojamiento; }
   if (f.querySelector('input[name=servicios]')) v.servicios = [...f.querySelectorAll('input[name=servicios]:checked')].map(i => i.value);
   f.querySelectorAll('[data-dest]').forEach(i => { v.destinos[+i.dataset.dest] = i.value; });
+  if (f.querySelector('[name=ninos]')) { v.ninos = Math.max(0, Math.min((+v.personas || 1) - 1, +v.ninos || 0)); v.edadesNinos = (v.edadesNinos || []).slice(0, v.ninos); f.querySelectorAll('[data-edad]').forEach(i => { v.edadesNinos[+i.dataset.edad] = i.value === '' ? '' : +i.value; }); }
   if (f.querySelector('[data-noches]')) { v.nochesParada = []; f.querySelectorAll('[data-noches]').forEach(i => { v.nochesParada[+i.dataset.noches] = Math.max(0, +i.value || 0); }); }
 }
 function montarEditar() {
   const f = $('#formViaje');
   f.addEventListener('change', e => {
-    if (e.target.type === 'radio' || e.target.name === 'alojamientos' || e.target.name === 'ida' || e.target.name === 'personasHab' || e.target.name === 'personas') { leerForm(); const y = $('#vista').scrollTop; render(); $('#vista').scrollTop = y; }
+    if (e.target.type === 'radio' || e.target.name === 'alojamientos' || e.target.name === 'ida' || e.target.name === 'personasHab' || e.target.name === 'personas' || e.target.name === 'ninos') { leerForm(); const y = $('#vista').scrollTop; render(); $('#vista').scrollTop = y; }
   });
 }
 function validar(p) {
@@ -193,6 +197,8 @@ function validar(p) {
     if (!v.nombre.trim()) return 'Ponle un nombre al viaje.';
     if (v.ida && v.vuelta && v.vuelta < v.ida) return 'La fecha de vuelta no puede ser anterior a la de ida.';
     if (+v.personas < 1) return 'Indica al menos 1 persona.';
+    if (+v.ninos && +v.ninos >= +v.personas) return 'Tiene que viajar al menos un adulto: el número de niños debe ser menor que el de personas.';
+    if (+v.ninos && Array.from({ length: +v.ninos }, (_, i) => (v.edadesNinos || [])[i]).some(e => e === '' || e == null)) return 'Indica la edad de cada niño.';
   }
   if (p === 1 && !v.destinos.some(d => d.trim())) return 'Indica al menos un destino.';
   if (p === 1 && v.rutaTipo === 'varios' && v.nochesParada && v.destinos.length > 1 && v.nochesParada.reduce((s, x) => s + (+x || 0), 0) > Calc.noches(v)) return 'Las noches de las paradas suman más que las noches del viaje (' + Calc.noches(v) + ').';
@@ -230,7 +236,7 @@ function vViaje() {
   const tabs = tabsDe(v).map(([k, l]) => [k, k === 'ruta' && v.transporte === 'avion' ? '✈️ Distancia y vuelo' : l]).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
   const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
-    <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
+    <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
     <div class="acciones"><button class="btn sec" data-act="editar">✏️ Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
     <div class="tabs">${tabs}</div>${cuerpo}`;
 }
@@ -759,7 +765,7 @@ ACT.importarDatos = async () => { if (!(await confirmar('Restaurar una copia ree
 
 // ------------------------------------------------------------------ Ayuda
 function vAcerca() {
-  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.1</div></div></div>
+  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.2</div></div></div>
   <div class="panel"><ol style="line-height:1.9">
     <li><b>Crea un viaje</b> y responde al cuestionario: fechas, personas, transporte, destinos, alojamiento, servicios y precios.</li>
     <li><b>Busca</b> en cada pestaña (alojamiento, trenes, vuelos, alquiler, actividades). Los buscadores se abren con tus datos rellenados en el navegador interno, donde puedes reservar sin salir de la app.</li>
