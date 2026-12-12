@@ -1,0 +1,456 @@
+// "Búscalo por mí": la app busca opciones reales y el usuario las aprueba
+/* global bridge, ACT, S, DB, viaje, guardar, render, esc, uid, toast, errMsg, $, Calc, ProvUtil, Temas, geocode, overpass, distKm, ptoDe, aj, destActual */
+
+const AUTO = {}; // resultados en memoria por viaje/pestaña/destino
+const tieneClave = () => !!(aj().serpapiKey || '').trim();
+const autoKey = tab => viaje().id + '|' + tab + '|' + (destActual(viaje()) || '');
+
+const SERV_RE = { piscina: /piscina|pool/i, wifi: /wi-?fi|internet/i, spa: /spa|bienestar|sauna/i, desayuno: /desayuno|breakfast/i, parking: /aparcamiento|parking/i, chimenea: /chimenea|fireplace/i, bano: /baño privado|private bath/i };
+const ACT_CATS = { atracciones: ['🏛️ Atracciones', 'atracciones turísticas'], museos: ['🖼️ Museos', 'museos'], guiadas: ['🧭 Visitas guiadas', 'visitas guiadas tours'], parques: ['🎢 Parques temáticos', 'parque temático parque de atracciones'], espectaculos: ['🎭 Espectáculos', 'teatro espectáculos'], escape: ['🔐 Escape rooms', 'escape room'], terror: ['🎃 Pasajes del terror', 'pasaje del terror casa del terror'], lugares: ['📍 Lugares de interés', 'lugares de interés monumentos miradores'] };
+
+function avisoClave(que) {
+  return `<div class="info">🔑 Para que la app busque ${que} <b>con precios reales</b> necesita una clave gratuita de <b>SerpApi</b> (250 búsquedas al mes gratis). Ponla en <a href="#" data-act="irAjustes">Ajustes</a>; ahí tienes el enlace para conseguirla.</div>`;
+}
+
+// ---------- Panel común
+function panelAuto(tab) {
+  const v = viaje(); const r = AUTO[autoKey(tab)];
+  const txt = { coche: 'coches de alquiler', alojamiento: 'alojamientos', vuelos: 'vuelos', actividades: 'actividades y entradas', comida: 'restaurantes en Tripadvisor y Google Maps' }[tab];
+  let extra = '';
+  if (tab === 'alojamiento') {
+    const f = filtroAloj(); const ida = v.ida ? new Date(v.ida + 'T12:00').getDay() : -1;
+    extra = `<div class="panel" style="background:var(--fondo);margin:12px 0 0"><div class="form" id="fAlojFil" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
+      <div class="campo"><label class="titulo">💶 Precio máx. por noche (€)</label><input type="number" min="0" step="5" name="max" value="${f.max || ''}" placeholder="Sin límite"></div>
+      <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Servicios</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
+      <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
+      <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (si no marcas ninguno, se muestran todos)</label><div class="chips">${Object.entries(TIPOS_RES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="ftipo" value="${k}" ${f.tipos.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div></div>
+      <div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="alojNombre" placeholder="🔎 Buscar un alojamiento por su nombre (o parte del nombre)" style="flex:3" value="${esc(S.alojNombre || '')}">
+      <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="alojFinde" ${(S.alojFinde ?? (ida === 5 || ida === 6)) ? 'checked' : ''}>Escapada de fin de semana</label>
+      <button class="btn borde" style="flex:0 0 auto" data-act="autoNombre">Buscar por nombre</button></div>
+      <div class="sub" style="font-size:12px;margin-top:6px">Si no tiene disponibilidad en tus fechas, la app buscará los días ${'o fines de semana'} más cercanos con hueco (usa hasta 6 búsquedas).</div></div>`;
+  }
+  if (tab === 'actividades') {
+    const sel = v.autoActCats || (v.tematica === 'terror' ? ['atracciones', 'guiadas', 'escape', 'terror'] : ['atracciones', 'museos', 'guiadas']);
+    extra = `<div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="actTexto" placeholder="🔎 Escribe lo que buscas: un nombre, un lugar o palabras (p. ej. «castillo», «museo del Prado», «tour nocturno»)" style="flex:3" value="${esc(v.autoActTexto || '')}">
+      <button class="btn borde" style="flex:0 0 auto" data-act="autoBuscar" data-tab="actividades" data-texto="1">Buscar estas palabras</button></div>
+      <div class="sub" style="font-size:12px;margin:10px 0 4px">O busca por tipo (filtros):</div>
+      <div class="chips" id="autoCats" style="margin:0 0 10px">${Object.entries(ACT_CATS).map(([k, [l]]) => `<label class="chip"><input type="checkbox" value="${k}" ${sel.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div>`;
+  }
+  const nota = { coche: tieneClave() ? 'Busca en Google Maps agencias de alquiler en el punto de recogida (aeropuerto, estación o ciudad) con valoración, teléfono y dirección, y compara el precio total con tasas y seguros.' : 'Sin clave: busca agencias de alquiler cercanas en OpenStreetMap y compara precios totales en un clic.', alojamiento: tieneClave() ? 'Busca en Google Hoteles con tus fechas, personas, tipos de alojamiento, precio y servicios.' : 'Sin clave: busca alojamientos cercanos con teléfono y web en OpenStreetMap (sin precios).',
+    vuelos: 'Busca en Google Flights las opciones más baratas para tus fechas, con horarios y escalas.',
+    actividades: tieneClave() ? 'Busca en Google Maps lugares, tours y espectáculos con valoración, precio, teléfono y dirección.' : 'Sin clave: busca museos, atracciones y escape rooms cercanos en OpenStreetMap.',
+    comida: 'Busca primero en Tripadvisor (valoraciones de viajeros) y lo completa con Google Maps: rango de precios, teléfono, dirección y distancia.' }[tab];
+  return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+    <div><h3 style="margin-top:0">🤖 Búscalo por mí</h3><div class="sub">${nota} Tú decides: aprueba las que te gusten y se añaden a tu viaje.</div></div>
+    <button class="btn" data-act="autoBuscar" data-tab="${tab}">🔍 Buscar ${txt}</button></div>${extra}
+    ${tab === 'vuelos' && !tieneClave() ? avisoClave('vuelos') : ''}${tab === 'comida' && !tieneClave() ? avisoClave('restaurantes con precios') : ''}
+    <div id="autoRes">${r ? pintarAuto(tab, r) : ''}</div></div>`;
+}
+
+const filtroAloj = () => Object.assign({ orden: 'precio', max: '', rating: 0, todos: false, zona: 'localidad', tipos: [] }, S.fAloj || {});
+const TIPOS_RES = { rural: '🏡 Casas rurales', hotel: '🏨 Hoteles', cabana: '🛖 Cabañas', camping: '⛺ Campings', apartamento: '🏢 Apartamentos', pension: '🛏️ Pensiones', hostal: '🏠 Hostales' };
+const TIPO_UNO = { rural: 'Casa rural', hotel: 'Hotel', cabana: 'Cabaña', camping: 'Camping', apartamento: 'Apartamento', pension: 'Pensión', hostal: 'Hostal' };
+const ZONAS = { localidad: 'Solo en la localidad', 10: 'Con alrededores (10 km)', 25: 'Con alrededores (25 km)', 50: 'Con alrededores (50 km)' };
+function tipoDe(i) {
+  const t = normN([i.tipoTxt, i.nombre, i.desc].filter(Boolean).join(' '));
+  if (/camping|campsite|camp site|glamping|caravan|camp_site/.test(t)) return 'camping';
+  if (/cabana|cabin|bungalow|chalet|lodge|alpine_hut|refugio/.test(t)) return 'cabana';
+  if (/hostal|hostel|albergue/.test(t)) return 'hostal';
+  if (/pension|guest ?house|guest_house|b&b|bed and breakfast|bed & breakfast/.test(t)) return 'pension';
+  if (/casa rural|rural|cottage|farm ?stay|agroturismo|masia|casona|finca|country house|casa de campo|posada/.test(t)) return 'rural';
+  if (/apartament|apartment|piso|flat|vacation rental|condo|estudio|loft|villa|holiday home|vivienda|casa vacacional/.test(t)) return 'apartamento';
+  return i.rental ? 'apartamento' : 'hotel';
+}
+const enLocalidad = (i, loc) => { const n = normN(loc.split(',')[0]); return (i.localidad && normN(i.localidad).includes(n)) || (i.direccion && normN(i.direccion).includes(n)) || (!i.localidad && (i.dist == null ? !i.direccion : i.dist <= 4)); };
+document.addEventListener('change', e => {
+  const f = e.target.closest('#fAlojFil'); if (!f) return;
+  S.fAloj = { max: f.querySelector('[name=max]').value, orden: f.querySelector('[name=orden]').value, rating: +f.querySelector('[name=rating]').value, todos: f.querySelector('[name=todos]').checked,
+    zona: f.querySelector('[name=zona]').value, tipos: [...f.querySelectorAll('[name=ftipo]:checked')].map(x => x.value) };
+  repintar('alojamiento');
+});
+function aplicarFiltroAloj(lst) {
+  const f = filtroAloj();
+  const loc = destActual(viaje());
+  let out = lst.filter(i => (!+f.max || i.noche == null || i.noche <= +f.max) && (!f.rating || (i.rating || 0) >= f.rating) && (!f.todos || !i.totalServ || i.cumple === i.totalServ)
+    && (!f.tipos.length || f.tipos.includes(tipoDe(i)))
+    && (i.porNombre || (f.zona === 'localidad' ? enLocalidad(i, loc) : (i.dist == null || i.dist <= +f.zona))));
+  const P = i => i.precio ?? 1e9;
+  out = out.sort({ precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0));
+  return out;
+}
+function pintarAlternativas(r) {
+  const a = r.alternativas; if (!a) return '';
+  return `<div class="panel" style="margin-top:12px"><h3 style="margin-top:0">📅 Disponibilidad de “${esc(r.buscado)}”</h3>${r.dispTxt ? `<p>${esc(r.dispTxt)}</p>` : ''}
+    ${a.length ? `<table class="tabla"><thead><tr><th>Fechas</th><th class="num">Precio total</th><th></th></tr></thead><tbody>${a.map((x, n) => `<tr><td>${Calc.fecha(x.ida)} → ${Calc.fecha(x.vuelta)}${x.exacta ? ' <span class="etiqueta naranja">tus fechas</span>' : ''}</td><td class="num">${x.precio != null ? '<b>' + Calc.eur(x.precio) + '</b>' : '<span class="sub">Sin disponibilidad</span>'}</td>
+      <td class="num">${x.precio != null && !x.exacta ? `<button class="btn borde peq" data-act="usarFechas" data-n="${n}">Usar estas fechas</button>` : ''}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+}
+ACT.usarFechas = async el => {
+  const v = viaje(), r = AUTO[autoKey('alojamiento')], x = r.alternativas[+el.dataset.n];
+  if (!(await confirmar(`¿Cambiar las fechas del viaje a ${Calc.fecha(x.ida)} → ${Calc.fecha(x.vuelta)}? Las búsquedas se harán con las nuevas fechas.`))) return; // eslint-disable-line no-undef
+  v.ida = x.ida; v.vuelta = x.vuelta; await guardar(); toast('📅 Fechas actualizadas'); render();
+};
+const normN = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+ACT.autoNombre = async el => {
+  const v = Calc.vParada(viaje(), S.destSel || 0); const nombre = ($('#alojNombre').value || '').trim(); S.alojNombre = nombre; S.alojFinde = $('#alojFinde').checked;
+  if (!nombre) return toast('Escribe el nombre o parte del nombre del alojamiento');
+  if (!tieneClave()) return toast('🔑 La búsqueda por nombre necesita la clave de SerpApi (Ajustes)');
+  if (!v.ida || !v.vuelta) return toast('Indica las fechas del viaje');
+  const key = autoKey('alojamiento'); el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando “' + esc(nombre) + '”…</p>';
+  const dest = destActual(v), n = Math.max(1, Calc.noches(v)), palabras = normN(nombre).split(/\s+/).filter(w => w.length > 2);
+  const buscar = async (ida, vuelta) => {
+    const j = await bridge.serp({ engine: 'google_hotels', q: nombre + ' ' + dest, check_in_date: ida, check_out_date: vuelta, adults: String(Math.max(1, +v.personas || 1)), currency: 'EUR' });
+    const props = j.properties || (j.name ? [j] : []);
+    const m = props.find(p => palabras.every(w => normN(p.name).includes(w))) || props.find(p => palabras.some(w => normN(p.name).includes(w)));
+    return { m, props };
+  };
+  try {
+    const base = await buscar(v.ida, v.vuelta);
+    const res = await autoAloj(v).catch(() => ({ items: [] }));
+    const prop = base.m;
+    const precio = prop && ((prop.total_rate && prop.total_rate.extracted_lowest) || (prop.rate_per_night && prop.rate_per_night.extracted_lowest * n));
+    const r = { items: [], fuente: 'Google Hoteles', buscado: prop ? prop.name : nombre };
+    // tarjeta del alojamiento buscado primero
+    if (prop) {
+      const tmp = await (async () => { const vv = Object.assign({}, v); return autoAlojDesde([prop], vv); })();
+      tmp.forEach(i => { i.porNombre = true; if (res.centro && i.lat != null) i.dist = distKm(res.centro, { lat: +i.lat, lon: +i.lon }); });
+      r.items = tmp.concat(res.items.filter(i => normN(i.nombre) !== normN(prop.name)));
+    } else r.items = res.items;
+    r.centro = res.centro; completarUbicacion(r, v, dest);
+    if (prop && precio) { r.dispTxt = `✅ “${prop.name}” tiene disponibilidad en tus fechas: ${Calc.eur(precio)} en total.`; r.alternativas = null; }
+    else {
+      r.dispTxt = prop ? `❌ “${prop.name}” no muestra disponibilidad del ${Calc.fecha(v.ida)} al ${Calc.fecha(v.vuelta)}. Estas son las fechas más próximas:` : `No encontré un alojamiento llamado “${nombre}” en ${dest}. Prueba con otra parte del nombre.`;
+      r.alternativas = [];
+      if (prop) {
+        const add = (d, k) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + k); return x.toISOString().slice(0, 10); };
+        let ventanas = [];
+        if (S.alojFinde) {
+          const base0 = new Date(v.ida + 'T12:00'); const viernes = new Date(base0); viernes.setDate(base0.getDate() - ((base0.getDay() + 2) % 7));
+          for (let w = -2; w <= 5; w++) { const f = new Date(viernes); f.setDate(viernes.getDate() + w * 7); const ida = f.toISOString().slice(0, 10); if (ida !== v.ida && ida >= new Date().toISOString().slice(0, 10)) ventanas.push({ ida, vuelta: add(ida, Math.max(2, n)) }); }
+          ventanas.sort((a, b) => Math.abs(new Date(a.ida) - new Date(v.ida)) - Math.abs(new Date(b.ida) - new Date(v.ida)));
+        } else ventanas = [1, -1, 2, -2, 3, -3, 7, -7].map(k => ({ ida: add(v.ida, k), vuelta: add(v.vuelta, k) })).filter(x => x.ida >= new Date().toISOString().slice(0, 10));
+        for (const w of ventanas.slice(0, 6)) {
+          $('#autoRes').innerHTML = `<p><span class="cargando"></span> Comprobando ${Calc.fecha(w.ida)} → ${Calc.fecha(w.vuelta)}…</p>`;
+          try { const b = await buscar(w.ida, w.vuelta); const p = b.m && normN(b.m.name) === normN(prop.name) ? b.m : null; const nn = Math.round((new Date(w.vuelta) - new Date(w.ida)) / 86400000);
+            r.alternativas.push({ ...w, precio: p ? ((p.total_rate && p.total_rate.extracted_lowest) || (p.rate_per_night && p.rate_per_night.extracted_lowest * nn) || null) : null }); } catch { r.alternativas.push({ ...w, precio: null }); }
+        }
+        r.alternativas.sort((a, b) => (a.precio == null) - (b.precio == null) || Math.abs(new Date(a.ida) - new Date(v.ida)) - Math.abs(new Date(b.ida) - new Date(v.ida)));
+        if (!r.alternativas.some(a => a.precio != null)) r.dispTxt += ' (ninguna de las fechas comprobadas tiene hueco; prueba otras fechas o llama al alojamiento).';
+      }
+    }
+    AUTO[key] = r;
+  } catch (e) { AUTO[key] = { error: errMsg(e) }; }
+  el.disabled = false; repintar('alojamiento');
+};
+function pintarAuto(tab, r) {
+  if (r.error) return `<div class="aviso">⚠️ ${esc(r.error)}</div>`;
+  let vis = r.items.filter(i => !i.descartado);
+  if (tab === 'alojamiento') vis = aplicarFiltroAloj(vis);
+  const alt = tab === 'alojamiento' ? pintarAlternativas(r) : '';
+  if (!vis.length) return alt + `<p class="sub">No hay opciones${r.items.length ? ' con estos filtros' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
+  if (!vis.length) return `<p class="sub">No se han encontrado opciones${r.items.length ? ' (has descartado todas)' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
+  return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} opciones · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
+    <div class="tarjetas">${vis.map(i => `<div class="tarjeta chollo">${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy">` : ''}${i.cat === 'alojamiento' ? `<div class="ubic" style="font-size:13px;color:var(--ambar);margin:2px 0 6px">📍 ${i.localidad ? esc(i.localidad) : i.localidad === '' ? 'Localidad sin datos' : '<span class="cargando"></span> localizando…'}${i.dist != null ? ' · a ' + (i.dist < 1 ? Math.round(i.dist * 1000) + ' m' : i.dist.toFixed(1) + ' km') + ' de ' + esc(destActual(viaje()).split(',')[0]) : ''}${tab === 'alojamiento' ? ' · ' + TIPO_UNO[tipoDe(i)] : ''}</div>` : ''}
+      <h3 style="font-size:15px;margin-bottom:4px">${esc(i.nombre)}</h3>
+      ${i.precio != null ? `<div class="precio">${Calc.eur(i.precio)} <span class="sub" style="font-size:12px;font-weight:400">${esc(i.precioTxt || '')}</span></div>` : (i.precioTxt ? `<div class="precio" style="font-size:16px">${esc(i.precioTxt)}</div>` : (i.sinPrecio ? '' : '<div class="sub">Precio no disponible: consúltalo</div>'))}
+      <div class="meta">${(i.lineas || []).filter(Boolean).map(esc).join('<br>')}</div>
+      ${i.etiquetas && i.etiquetas.length ? `<div style="margin-top:6px">${i.etiquetas.map(t => `<span class="etiqueta ${t[1] || ''}" style="margin:0 4px 4px 0">${esc(t[0])}</span>`).join('')}</div>` : ''}
+      <div class="acciones" style="margin-top:10px">${tab.startsWith('inv') ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(i.url)}" data-titulo="${esc(i.nombre)}">▶ Ver</button><button class="btn peq" data-act="autoExcursion" data-tab="${tab}" data-id="${i.id}">🥾 Elegir</button>` : i.aprobado ? '<span class="etiqueta verde">✓ Añadido a tu viaje</span>' + (i.cat === 'alojamiento' && i.itemId ? `<button class="btn peq" data-act="reservarAloj" data-id="${i.itemId}">🛎️ Reservar alojamiento ahora</button>` : '') + (i.cat === 'actividad' && i.itemId ? `<button class="btn peq" data-act="reservarAct" data-id="${i.itemId}">🎟️ Comprar entradas</button>` : '') : `<button class="btn peq" data-act="autoAprobar" data-tab="${tab}" data-id="${i.id}">✅ Aprobar</button><button class="btn borde peq" data-act="autoAprobar" data-tab="${tab}" data-id="${i.id}" data-elegir="1">⭐ Elegir</button>`}
+      ${i.url && !tab.startsWith('inv') ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(i.url)}" data-titulo="${esc(i.nombre)}">Ver</button>` : ''}${i.comparar ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(i.comparar)}" data-titulo="Comparar precios">💶 Comparar precios</button>` : ''}
+      ${i.aprobado || tab.startsWith('inv') ? '' : `<button class="btn sec peq" data-act="autoDescartar" data-tab="${tab}" data-id="${i.id}" title="Descartar">✕</button>`}</div></div>`).join('')}</div>
+    ${tab.startsWith('inv') ? '<p class="sub" style="font-size:12px;margin-top:10px">“Ver” abre el vídeo o el artículo. “Elegir” crea una ficha de excursión (acceso, cómo llegar, duración, distancia, dificultad y si es familiar) que se añade al resumen y al informe detallado.</p>' : ''}
+    <p class="sub" style="font-size:12px;margin-top:10px;${tab.startsWith('inv') ? 'display:none' : ''}">“Aprobar” lo guarda como opción; “Elegir” lo marca como tu elección para el presupuesto. Los precios pueden variar hasta el momento de reservar.</p>`;
+}
+function repintar(tab) { const el = $('#autoRes'); if (el) el.innerHTML = pintarAuto(tab, AUTO[autoKey(tab)]); }
+
+ACT.autoBuscar = async el => {
+  const tab = el.dataset.tab, v = viaje(), key = autoKey(tab);
+  if (tab === 'actividades') {
+    v.autoActCats = [...document.querySelectorAll('#autoCats input:checked')].map(i => i.value);
+    const t = document.getElementById('actTexto'); v.autoActTexto = t ? t.value.trim() : '';
+    S.actModo = el.dataset.texto ? 'texto' : 'cats';
+    if (S.actModo === 'texto' && !v.autoActTexto) return toast('✍️ Escribe primero qué quieres buscar');
+    await guardar();
+  }
+  if ((tab === 'vuelos' || tab === 'comida' || tab.startsWith('inv')) && !tieneClave()) return toast('🔑 Añade la clave de SerpApi en Ajustes');
+  if (tab === 'comida' && document.getElementById('fCom')) { v.prefComida = FormsExtra.leerComida(document.getElementById('fCom')); await guardar(); }
+  if (tab === 'invNat' && document.getElementById('fNat')) { v.prefNaturaleza = FormsExtra.leerNaturaleza(document.getElementById('fNat')); await guardar(); }
+  el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…</p>';
+  try { AUTO[key] = await ({ coche: autoCoche, alojamiento: x => autoAloj(Calc.vParada(x, S.destSel || 0)), vuelos: autoVuelos, actividades: autoAct, comida: autoComida, invNat: x => autoInvestigar(x, 'invNat'), invTema: x => autoInvestigar(x, 'invTema') }[tab])(v); }
+  catch (e) { AUTO[key] = { error: errMsg(e) === 'SIN_CLAVE' ? 'Falta la clave de SerpApi (Ajustes).' : errMsg(e) }; }
+  el.disabled = false; if (autoKey(tab) === key) repintar(tab);
+};
+ACT.autoDescartar = el => { const r = AUTO[autoKey(el.dataset.tab)]; const i = r.items.find(x => x.id === el.dataset.id); i.descartado = true; repintar(el.dataset.tab); };
+ACT.autoExcursion = el => { const r = AUTO[autoKey(el.dataset.tab)]; Plan.crearExcursion(r.items.find(x => x.id === el.dataset.id)); };
+ACT.autoAprobar = async el => {
+  const tab = el.dataset.tab, r = AUTO[autoKey(tab)], i = r.items.find(x => x.id === el.dataset.id), v = viaje();
+  if (i.cat === 'comida') { Plan.asignarComida({ id: uid(), cat: 'comida', estado: 'opcion', modo: 'persona', concepto: i.nombre, proveedor: i.proveedor || r.fuente, url: i.url || '', precio: i.precioNum || 0, telefono: i.telefono || '', direccion: i.direccion || '', lat: i.lat, lon: i.lon, notas: i.notas || '' }, () => { i.aprobado = true; }); return; }
+  el.disabled = true;
+  if (i.detalle) { try { await i.detalle(i); } catch { /* seguimos sin detalle */ } }
+  v.items = v.items || [];
+  const previo = v.items.find(x => x.cat === i.cat && normN(x.concepto).trim() === normN(i.nombre).trim() && (i.cat === 'alojamiento' || (x.fecha || '') === (i.fecha || '')));
+  if (previo) {
+    // Ya estaba en el viaje: se actualiza en lugar de duplicarlo
+    Object.assign(previo, { estado: el.dataset.elegir ? (previo.estado === 'reservada' ? 'reservada' : 'elegida') : previo.estado, precio: i.precio ?? previo.precio, telefono: i.telefono || previo.telefono, direccion: i.direccion || previo.direccion, lat: i.lat ?? previo.lat, lon: i.lon ?? previo.lon, url: i.url || previo.url, ofertas: i.ofertas || previo.ofertas });
+    if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x !== previo && x.estado === 'elegida' && (x.parada == null || x.parada === previo.parada)).forEach(x => { x.estado = 'opcion'; });
+    i.itemId = previo.id; i.aprobado = true; await guardar(); toast(el.dataset.elegir ? '⭐ Ya estaba en tu viaje: marcado como elegido' : 'Ya estaba en tu viaje'); render(); return;
+  }
+  const multi = (v.destinos || []).filter(Boolean).length > 1, par = multi && i.cat === 'alojamiento' ? Calc.paradas(v)[S.destSel || 0] : null;
+  if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x.estado === 'elegida' && (!multi || x.parada === (S.destSel || 0))).forEach(x => { x.estado = 'opcion'; });
+  const nuevoId = uid(); i.itemId = nuevoId;
+  v.items.push({ id: nuevoId, ofertas: i.ofertas, duracionMin: i.duracionMin, vueloMin: i.vueloMin, cat: i.cat, estado: el.dataset.elegir ? 'elegida' : 'opcion', modo: i.modo || 'total', concepto: i.nombre, proveedor: i.proveedor || r.fuente, url: i.url || '', precio: i.precio || 0,
+    telefono: i.telefono || '', direccion: i.direccion || '', lat: i.lat, lon: i.lon, fecha: i.fecha || '', hora: i.hora || '', notas: [i.notas, i.precio == null && !i.sinPrecio ? 'Precio pendiente de consultar' : ''].filter(Boolean).join(' · '),
+    ...(par ? { parada: par.i, paradaNombre: par.destino, nochesParada: par.noches, fecha: par.ida || '', fechaFin: par.vuelta || '' } : {}) });
+  i.aprobado = true; await guardar();
+  toast(el.dataset.elegir ? '⭐ Elegido y añadido al presupuesto' : '✅ Añadido a tus opciones');
+  render();
+  if (i.cat === 'alojamiento' && el.dataset.elegir && (v.excursiones || []).length) { await Plan.recalcularExcursiones(v, true); render(); }
+};
+
+// ---------- Alojamiento
+async function autoAloj(v) {
+  const dest = destActual(v); if (!dest) throw new Error('Indica un destino en el cuestionario.');
+  const tipos = Calc.tiposAloj(v);
+  if (!tieneClave()) return alojOSM(v, dest, tipos);
+  if (!v.ida || !v.vuelta) throw new Error('Indica las fechas de ida y vuelta para buscar precios.');
+  const noches = Math.max(1, Calc.noches(v));
+  const TXT = { hotel: 'hoteles', cabanas: 'cabañas', camping: 'camping', rural: 'casas rurales', apartamento: 'apartamentos', pension: 'pensiones', hostal: 'hostales' };
+  const buscar = async (q, rentals) => {
+    const p = { engine: 'google_hotels', q, check_in_date: v.ida, check_out_date: v.vuelta, adults: String(Math.max(1, +v.personas || 1)), currency: 'EUR', sort_by: '3' };
+    if (rentals) p.vacation_rentals = 'true';
+    if (v.precioModo === 'rango') { if (+v.precioMin) p.min_price = String(+v.precioMin); if (+v.precioMax) p.max_price = String(+v.precioMax); }
+    if (+filtroAloj().max) p.max_price = String(+filtroAloj().max);
+    const j = await bridge.serp(p); return (j.properties || []).map(x => ({ ...x, _q: q, _rental: !!rentals }));
+  };
+  const peticiones = [];
+  const prep = filtroAloj().zona === 'localidad' ? ' en ' : ' cerca de ';
+  const HOT = ['hotel', 'pension', 'hostal'];
+  const hot = tipos.filter(t => HOT.includes(t));
+  if (hot.length) peticiones.push(buscar(hot.map(t => TXT[t]).join(' o ') + prep + dest, false));
+  const otros = tipos.filter(t => !HOT.includes(t));
+  if (otros.length) peticiones.push(buscar(otros.map(t => TXT[t]).join(' o ') + prep + dest, true));
+  const c = await geocode(dest).catch(() => null);
+  const [props, ta] = await Promise.all([Promise.all(peticiones).then(x => x.flat()), alojTripadvisor(dest).catch(() => [])]);
+  const items = autoAlojDesde(props, v).slice(0, 40);
+  // Tripadvisor: une valoraciones con los de Google y añade los que no estén
+  for (const t of ta) {
+    const g = items.find(i => normN(i.nombre) === normN(t.nombre) || (normN(i.nombre).includes(normN(t.nombre)) && t.nombre.length > 6));
+    if (g) { g.lineas.push(`🦉 Tripadvisor: ⭐ ${t.rating || '?'} (${t.reviews || 0} opiniones)`); g.ta = t.url; if (!g.localidad && t.localidad) g.localidad = t.localidad; }
+    else items.push(t);
+  }
+  if (c) items.forEach(i => { if (i.lat != null) i.dist = distKm(c, { lat: +i.lat, lon: +i.lon }); });
+  const r = { items, fuente: ta.length ? 'Google Hoteles y Tripadvisor' : 'Google Hoteles', nota: 'filtra y ordena con los controles de arriba', centro: c };
+  completarUbicacion(r, v, dest);
+  return r;
+}
+function autoAlojDesde(props, v) {
+  const noches = Math.max(1, Calc.noches(v));
+  const serv = v.servicios || [];
+  return props.map(x => {
+    const am = (x.amenities || []).join(' · ');
+    const ok = serv.filter(s => SERV_RE[s] && SERV_RE[s].test(am + ' ' + (x.description || '')));
+    const noche = x.rate_per_night && x.rate_per_night.extracted_lowest, total = x.total_rate && x.total_rate.extracted_lowest;
+    return { id: uid(), cat: 'alojamiento', nombre: x.name, img: x.images && x.images[0] && (x.images[0].thumbnail || x.images[0].original_image),
+      precio: total || (noche ? noche * noches : null), precioTxt: total || noche ? `total ${noches} noches${noche ? ' · ' + Calc.eur(noche) + '/noche' : ''}` : '', modo: 'total',
+      lineas: [x.type ? x.type + (x.hotel_class ? ' · ' + x.hotel_class : '') : '', x.overall_rating ? `⭐ ${x.overall_rating} (${x.reviews || 0} opiniones)` : '', x.check_in_time ? 'Entrada ' + x.check_in_time : '', am.slice(0, 140)],
+      etiquetas: serv.length ? [[`Cumple ${ok.length}/${serv.length} servicios`, ok.length === serv.length ? 'verde' : 'ambar']] : [],
+      cumple: ok.length, totalServ: serv.length, noche: noche || (total ? total / noches : null), rating: x.overall_rating || 0, lat: x.gps_coordinates && x.gps_coordinates.latitude, lon: x.gps_coordinates && x.gps_coordinates.longitude, url: x.link || '', proveedor: 'Google Hoteles', notas: serv.length ? 'Servicios encontrados: ' + (ok.join(', ') || 'ninguno confirmado') : '',
+      token: x.property_token, tipoTxt: x.type || '', desc: x.description || '', rental: !!x._rental,
+      detalle: async it => { if (!it.token) return; const d = await bridge.serp({ engine: 'google_hotels', q: x._q || x.name, property_token: it.token, check_in_date: v.ida, check_out_date: v.vuelta, adults: String(Math.max(1, +v.personas || 1)), currency: 'EUR' }); it.telefono = d.phone || ''; it.direccion = d.address || ''; if (!it.url && d.link) it.url = d.link;
+        it.ofertas = (d.prices || d.featured_prices || []).filter(o => o.link).slice(0, 8).map(o => ({ fuente: o.source || 'Oferta', url: o.link, noche: o.rate_per_night && o.rate_per_night.extracted_lowest, total: o.total_rate && o.total_rate.extracted_lowest, oficial: !!o.official })); } };
+  }).filter(i => i.nombre);
+}
+async function alojOSM(v, dest, tipos) {
+  const c = await geocode(dest);
+  const MAP = { hotel: 'hotel|motel|hostel', rural: 'guest_house', cabanas: 'chalet|alpine_hut|wilderness_hut', camping: 'camp_site|caravan_site', apartamento: 'apartment', pension: 'guest_house', hostal: 'hostel|guest_house' };
+  const re = tipos.map(t => MAP[t]).join('|');
+  const z = filtroAloj().zona; const R = z === 'localidad' ? 6000 : +z * 1000;
+  const els = await overpass(`nwr(around:${R},${c.lat},${c.lon})["tourism"~"^(${re}|guest_house|hostel)$"]["name"];out tags center 200;`);
+  const items = els.map(e => { const t = e.tags, pt = ptoDe(e); const dir = [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
+    return { id: uid(), cat: 'alojamiento', nombre: t.name, tipoTxt: t.tourism, localidad: t['addr:city'] || null, precio: null, modo: 'noche', lat: pt.lat, lon: pt.lon, dist: distKm(c, pt), telefono: (t.phone || t['contact:phone'] || '').split(';')[0], direccion: dir, url: t.website || t['contact:website'] || '',
+      lineas: [t.stars ? '⭐'.repeat(Math.min(5, +t.stars || 0)) : '', 'A ' + distKm(c, pt).toFixed(1) + ' km del centro', (t.phone || t['contact:phone']) ? '📞 ' + (t.phone || t['contact:phone']) : '', dir ? '📍 ' + dir : ''], proveedor: 'OpenStreetMap' }; })
+    .sort((a, b) => (b.telefono || b.url ? 1 : 0) - (a.telefono || a.url ? 1 : 0) || a.dist - b.dist);
+  const r = { items: items.slice(0, 60), fuente: 'OpenStreetMap', nota: 'sin precios: añade una clave de SerpApi en Ajustes para ver precios', centro: c };
+  completarUbicacion(r, v, dest);
+  return r;
+}
+
+// ---------- Tripadvisor y ubicación (localidad + km al destino)
+async function alojTripadvisor(dest) {
+  const j = await bridge.serp({ engine: 'tripadvisor', q: dest, ssrc: 'h', tripadvisor_domain: 'tripadvisor.es', limit: '20' });
+  return (j.places || []).filter(p => p.title && (!p.place_type || p.place_type === 'ACCOMMODATION' || p.place_type === 'VACATION_RENTAL')).map(p => ({
+    id: uid(), cat: 'alojamiento', nombre: p.title, img: p.thumbnail, precio: null, precioTxt: 'Precio: consúltalo en Tripadvisor', modo: 'total', proveedor: 'Tripadvisor', url: p.link || '', ta: p.link,
+    rating: p.rating || 0, reviews: p.reviews || 0, localidad: (p.location || '').split(',')[0].trim() || null, ubicTxt: p.location || '', tipoTxt: p.place_type === 'VACATION_RENTAL' ? 'vacation rental' : '', desc: p.description || '',
+    lineas: ['🦉 Tripadvisor', p.rating ? `⭐ ${p.rating} (${p.reviews || 0} opiniones)` : '', (p.description || '').slice(0, 140)], etiquetas: [['Tripadvisor', 'verde']] }));
+}
+async function localidadDe(lat, lon) {
+  const cache = (DB.cache.loc = DB.cache.loc || {}); const k = (+lat).toFixed(3) + ',' + (+lon).toFixed(3);
+  if (cache[k]) return cache[k];
+  let n = '';
+  try { const j = await bridge.getJson(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=es`); n = j.city || j.locality || ''; } catch { /* probamos Nominatim */ }
+  if (!n) { try { const j = await bridge.getJson(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&accept-language=es&lat=${lat}&lon=${lon}`); const a = j.address || {}; n = a.village || a.town || a.city || a.municipality || ''; } catch { /* sin datos */ } }
+  if (n) cache[k] = n; return n;
+}
+async function completarUbicacion(r, v, dest) {
+  const c = r.centro || await geocode(dest).catch(() => null);
+  const pend = r.items.filter(i => !i.localidad && i.lat != null);
+  const sinPto = r.items.filter(i => i.lat == null && i.localidad);
+  for (let k = 0; k < pend.length; k += 5) {
+    await Promise.all(pend.slice(k, k + 5).map(async i => { i.localidad = (await localidadDe(i.lat, i.lon)) || ''; }));
+    if (AUTO[autoKey('alojamiento')] === r) repintar('alojamiento');
+  }
+  for (const i of sinPto) { try { const g = await geocode(i.ubicTxt || i.localidad); i.lat = g.lat; i.lon = g.lon; if (c) i.dist = distKm(c, g); } catch { /* sin distancia */ } }
+  await guardar();
+  if (AUTO[autoKey('alojamiento')] === r) repintar('alojamiento');
+}
+
+// ---------- Vuelos
+async function autoVuelos(v) {
+  if (!v.iataOrigen || !v.iataDestino) { await autoCodigos(v); await guardar(); }
+  const o = ProvUtil.iata(v.iataOrigen, v.origen), d = ProvUtil.iata(v.iataDestino, destActual(v));
+  if (!o || !d) throw new Error('No encontré aeropuertos cerca del origen o del destino. Elígelos en el panel “Aeropuertos” de esta pestaña.');
+  if (!v.ida) throw new Error('Indica la fecha de ida.');
+  const p = { engine: 'google_flights', departure_id: o, arrival_id: d, outbound_date: v.ida, adults: String(Math.max(1, +v.personas || 1)), currency: 'EUR', sort_by: '2' };
+  if (v.vuelta) { p.type = '1'; p.return_date = v.vuelta; } else p.type = '2';
+  const j = await bridge.serp(p);
+  const link = j.search_metadata && j.search_metadata.google_flights_url;
+  const lista = [...(j.best_flights || []).map(x => ({ ...x, _best: true })), ...(j.other_flights || [])];
+  const hm = m => Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  const items = lista.map(x => {
+    const tramos = x.flights || [], f0 = tramos[0] || {}, fN = tramos[tramos.length - 1] || {};
+    const sal = (f0.departure_airport || {}).time || '', lle = (fN.arrival_airport || {}).time || '';
+    const aerolineas = [...new Set(tramos.map(t => t.airline))].join(' + ');
+    const enAire = tramos.reduce((s2, t) => s2 + (+t.duration || 0), 0);
+    return { id: uid(), cat: 'vuelo', nombre: `${aerolineas} · ${o} → ${d}`, precio: x.price ?? null, modo: 'total', precioTxt: v.vuelta ? 'ida y vuelta, todos los viajeros' : 'solo ida, todos los viajeros',
+      lineas: [`🛫 ${sal.slice(11)} (${(f0.departure_airport || {}).id || o}) → 🛬 ${lle.slice(11)} (${(fN.arrival_airport || {}).id || d})`, `⏱️ Tiempo de vuelo ${hm(enAire || x.total_duration || 0)}${tramos.length > 1 ? ' · total con escalas ' + hm(x.total_duration || 0) : ''} · ${tramos.length === 1 ? 'Directo' : (tramos.length - 1) + ' escala(s)'}`, tramos.map(t => t.flight_number).join(', '), (x.layovers || []).map(l => 'Escala en ' + l.name + ' (' + hm(l.duration || 0) + ')').join(' · ')],
+      etiquetas: [x._best ? ['Mejor opción', 'naranja'] : null, tramos.length === 1 ? ['Directo', 'verde'] : null].filter(Boolean), img: f0.airline_logo || x.airline_logo,
+      url: link, fecha: v.ida, hora: `${sal.slice(11)} – ${lle.slice(11)}`, proveedor: 'Google Flights', duracionMin: x.total_duration || enAire || null, vueloMin: enAire || x.total_duration || null, notas: v.vuelta ? 'Precio de ida y vuelta; el vuelo de vuelta se elige al reservar.' : '' };
+  });
+  items.sort((a, b) => (a.precio ?? 1e9) - (b.precio ?? 1e9));
+  return { items, fuente: 'Google Flights', nota: 'del más barato al más caro' };
+}
+
+// ---------- Actividades
+async function autoAct(v) {
+  const dest = destActual(v); if (!dest) throw new Error('Indica un destino en el cuestionario.');
+  const cats = v.autoActCats && v.autoActCats.length ? v.autoActCats : ['atracciones', 'museos', 'guiadas'];
+  const c = await geocode(dest);
+  if (!tieneClave()) return actOSM(c, cats);
+  if (S.actModo === 'texto' && v.autoActTexto) return actTexto(v, c, dest, v.autoActTexto);
+  const t = Temas.tema(v);
+  const res = await Promise.all(cats.map(k => bridge.serp({ engine: 'google_maps', type: 'search', q: ACT_CATS[k][1] + (t && !['escape', 'terror'].includes(k) ? ' ' + t.kw.split(' ')[0] : '') + ' en ' + dest, ll: `@${c.lat},${c.lon},13z` }).then(j => (j.local_results || []).map(x => ({ ...x, _cat: k })))));
+  return { items: mapsItems(res.flat(), c, 'actividad', x => ACT_CATS[x._cat][0]), fuente: 'Google Maps', nota: 'ordenado por valoración' };
+}
+function mapsItems(lst, c, cat, etiquetaFn) {
+  const vistos = new Set();
+  return lst.filter(x => x.title && !vistos.has(x.title) && vistos.add(x.title)).map(x => {
+    const g = x.gps_coordinates; const dist = g ? distKm(c, { lat: g.latitude, lon: g.longitude }) : null;
+    const num = x.price && (String(x.price).match(/(\d+)\D+(\d+)/) || String(x.price).match(/(\d+)/));
+    return { id: uid(), cat, nombre: x.title, img: x.thumbnail, precio: null, precioTxt: x.price ? 'Precio: ' + x.price : '', modo: 'persona',
+      lineas: [x.type || '', x.rating ? `⭐ ${x.rating} (${x.reviews || 0} opiniones)` : '', dist != null ? '📏 A ' + (dist < 1 ? Math.round(dist * 1000) + ' m' : dist.toFixed(1) + ' km') + ' del centro' : '', x.phone ? '📞 ' + x.phone : '', x.address ? '📍 ' + x.address : '', x.description || ''],
+      etiquetas: [etiquetaFn ? [etiquetaFn(x), 'naranja'] : null].filter(Boolean), url: x.website || (x.place_id ? 'https://www.google.com/maps/place/?q=place_id:' + x.place_id : 'https://www.google.com/maps/search/' + encodeURIComponent(x.title + ' ' + (x.address || ''))),
+      telefono: x.phone || '', direccion: x.address || '', lat: g ? g.latitude : undefined, lon: g ? g.longitude : undefined, proveedor: 'Google Maps', rating: x.rating || 0, dist, precioNum: num ? +num[num.length > 2 ? 2 : 1] : null,
+      notas: x.price ? 'Precio orientativo: ' + x.price : '' };
+  }).sort((a, b) => (b.rating || 0) - (a.rating || 0));
+}
+async function actTexto(v, c, dest, q) {
+  if (tieneClave()) {
+    const j = await bridge.serp({ engine: 'google_maps', type: 'search', q: q + ' ' + dest, ll: `@${c.lat},${c.lon},12z` });
+    let lst = j.local_results || (j.place_results ? [j.place_results] : []);
+    return { items: mapsItems(lst, c, 'actividad', () => '🔎 ' + q), fuente: 'Google Maps', nota: 'resultados para «' + q + '»' };
+  }
+  const rx = q.replace(/[.*+?^${}()|[\]\\"]/g, ' ').trim().replace(/\s+/g, '.*');
+  const els = await overpass(`nwr(around:25000,${c.lat},${c.lon})["name"~"${rx}",i];out tags center 80;`);
+  const r = await actOSMItems(els, c);
+  return { items: r, fuente: 'OpenStreetMap', nota: 'resultados para «' + q + '» (sin precios: con la clave de SerpApi busca en Google Maps)' };
+}
+function actOSMItems(els, c) {
+  return els.filter(e => e.tags && e.tags.name).map(e => { const t = e.tags, pt = ptoDe(e), dist = distKm(c, pt); const dir = [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
+    return { id: uid(), cat: 'actividad', nombre: t.name, precio: null, modo: 'persona', lat: pt.lat, lon: pt.lon, telefono: (t.phone || t['contact:phone'] || '').split(';')[0], direccion: dir, url: t.website || t['contact:website'] || '', dist, proveedor: 'OpenStreetMap',
+      lineas: [t.tourism || t.historic || t.leisure || t.amenity || '', 'A ' + dist.toFixed(1) + ' km del centro', t.opening_hours ? 'Horario: ' + t.opening_hours : '', t.phone ? '📞 ' + t.phone : '', dir ? '📍 ' + dir : ''] }; }).sort((a, b) => a.dist - b.dist).slice(0, 40);
+}
+async function actOSM(c, cats) {
+  const sel = { atracciones: ['nwr["tourism"="attraction"]["name"]'], museos: ['nwr["tourism"~"^(museum|gallery)$"]["name"]'], guiadas: [], parques: ['nwr["tourism"~"^(theme_park|zoo|aquarium)$"]["name"]', 'nwr["leisure"="water_park"]["name"]'],
+    espectaculos: ['nwr["amenity"~"^(theatre|arts_centre)$"]["name"]'], escape: ['nwr["leisure"="escape_game"]["name"]'], terror: ['nwr["leisure"="escape_game"]["name"]', 'nwr["tourism"="attraction"]["attraction"~"haunted|ghost"]["name"]'],
+    lugares: ['nwr["tourism"~"^(attraction|viewpoint|artwork)$"]["name"]', 'nwr["historic"~"^(castle|monument|ruins|church|archaeological_site|palace|fort|city_gate|tower)$"]["name"]', 'nwr["amenity"="place_of_worship"]["historic"]["name"]'] };
+  const partes = [...new Set(cats.flatMap(k => sel[k] || []))].map(s => s.replace(/^nwr/, `nwr(around:12000,${c.lat},${c.lon})`));
+  if (!partes.length) return { items: [], fuente: 'OpenStreetMap' };
+  const els = await overpass('(' + partes.join(';') + ';);out tags center 200;');
+  const items = actOSMItems(els, c);
+  return { items, fuente: 'OpenStreetMap', nota: 'sin precios: añade una clave de SerpApi para ver precios y valoraciones' };
+}
+
+// ---------- Restaurantes con precios (Google Maps)
+async function autoComida(v) {
+  const dest = destActual(v); if (!dest) throw new Error('Indica un destino en el cuestionario.');
+  const p = Object.assign({ tipos: ['restaurant'], precio: 'indiferente', dietas: [], ninos: false, radio: 2, punto: '' }, v.prefComida || {});
+  const c = await geocode(p.punto || dest);
+  const D = { vegan: 'vegano', vegetarian: 'vegetariano', gluten_free: 'sin gluten', lactose_free: 'sin lactosa' };
+  const q = ['restaurantes', p.precio === 'barato' ? 'baratos' : p.precio === 'caro' ? 'de alta cocina' : '', p.dietas.map(d => D[d]).join(' '), p.ninos ? 'familiares con menú infantil' : '', p.tipos.includes('bar') ? 'y bares de tapas' : ''].filter(Boolean).join(' ');
+  const alr = p.zona === 'alrededores', R = alr ? Math.max(+p.radio || 2, 10) : Math.max(+p.radio || 2, 0.5);
+  const loc = normN((p.punto || dest).split(',')[0]);
+  const taComida = bridge.serp({ engine: 'tripadvisor', q: [p.tipos.includes('bar') && !p.tipos.includes('restaurant') ? 'bares' : 'restaurantes', p.dietas.map(d => D[d]).join(' '), dest].filter(Boolean).join(' '), ssrc: 'r', tripadvisor_domain: 'tripadvisor.es', limit: '30' });
+  taComida.catch(() => null);
+  const j = await bridge.serp({ engine: 'google_maps', type: 'search', q: q + (alr ? ' cerca de ' : ' en ') + dest, ll: `@${c.lat},${c.lon},${alr ? 12 : 15}z` });
+  let items = mapsItems(j.local_results || [], c, 'comida', null).filter(i => (i.dist == null || i.dist <= R * 1.5) && (alr || !i.direccion || normN(i.direccion).includes(loc) || (i.dist != null && i.dist <= R)));
+  const nivel = { barato: 1, medio: 2, caro: 3 }[p.precio];
+  if (nivel) items = items.filter(i => { const e = (i.precioTxt.match(/€/g) || []).length; return !e || (nivel === 1 ? e <= 1 : nivel === 2 ? e === 2 : e >= 3) || (i.precioNum && (nivel === 1 ? i.precioNum <= 20 : nivel === 2 ? i.precioNum <= 40 : i.precioNum > 35)); });
+  items.forEach(i => { i.lineas.push(i.url ? '🧾 Carta y fotos en su ficha' : ''); });
+  // Tripadvisor primero; se completa con teléfono, dirección y distancia de Google Maps cuando coincide el local
+  let ta = [];
+  try {
+    const jt = await taComida;
+    ta = (jt.places || []).filter(x => x.title && (!x.place_type || x.place_type === 'EATERY') && (alr || !x.location || normN(x.location).includes(loc))).map(x => {
+      const g = items.find(i => normN(i.nombre) === normN(x.title) || (normN(x.title).length > 5 && (normN(i.nombre).includes(normN(x.title)) || normN(x.title).includes(normN(i.nombre)))));
+      if (g) g.duplicado = true;
+      return { id: uid(), cat: 'comida', nombre: x.title, img: x.thumbnail || (g && g.img), precio: null, precioTxt: g ? g.precioTxt : '', precioNum: g ? g.precioNum : null, modo: 'persona', proveedor: 'Tripadvisor',
+        url: x.link || (g && g.url) || '', telefono: g ? g.telefono : '', direccion: g ? g.direccion : '', lat: g && g.lat, lon: g && g.lon, dist: g ? g.dist : null, rating: x.rating || 0,
+        lineas: [`🦉 Tripadvisor: ⭐ ${x.rating || '?'} (${x.reviews || 0} opiniones)`, x.location ? '📍 ' + x.location : '', g && g.dist != null ? '📏 A ' + (g.dist < 1 ? Math.round(g.dist * 1000) + ' m' : g.dist.toFixed(1) + ' km') + ' del centro' : '', g && g.telefono ? '📞 ' + g.telefono : '', g && g.direccion ? '📍 ' + g.direccion : '', (x.description || (x.highlighted_review && x.highlighted_review.text) || '').slice(0, 140)],
+        etiquetas: [['Tripadvisor', 'verde']], notas: x.link ? 'Tripadvisor: ' + x.link : '' };
+    });
+  } catch { /* Tripadvisor no disponible: seguimos con Google Maps */ }
+  if (nivel && ta.length) ta = ta.filter(i => { const e = (i.precioTxt.match(/€/g) || []).length; return !e || (nivel === 1 ? e <= 1 : nivel === 2 ? e === 2 : e >= 3); });
+  items = ta.concat(items.filter(i => !i.duplicado));
+  return { items, fuente: ta.length ? 'Tripadvisor y Google Maps' : 'Google Maps', nota: ta.length ? 'primero los de Tripadvisor' : q };
+}
+
+// ---------- Investigar en YouTube, blogs y artículos
+function consultasInv(v, tipo) {
+  const dest = destActual(v);
+  if (tipo === 'invNat') {
+    const p = Object.assign({ tipos: ['cascadas', 'miradores'], maxKm: 10, dificultad: 'familiar', modo: 'ambos' }, v.prefNaturaleza || {});
+    const que = p.tipos.map(t => ({ cascadas: 'cascadas', miradores: 'miradores', monumentos: 'monumentos naturales', espacios: 'parques naturales', lagos: 'lagos', cuevas: 'cuevas', cimas: 'picos', playas: 'calas', senderos: 'rutas de senderismo' }[t])).filter(Boolean).slice(0, 3).join(' ');
+    const dif = { familiar: 'fáciles con niños', moderada: 'moderadas', forma: 'exigentes' }[p.dificultad] || '';
+    return { web: `${p.modo === 'coche' ? 'ruta en coche' : 'rutas'} ${dif} ${que} cerca de ${dest}`, yt: `rutas ${que} ${dest} ${dif}` };
+  }
+  const t = Temas.tema(v);
+  return t ? { web: `${t.kw.split(' ').slice(0, 2).join(' ')} ${dest} qué ver lugares imprescindibles`, yt: `${dest} ${t.kw.split(' ').slice(0, 2).join(' ')} lugares` } : { web: `qué ver en ${dest} lugares imprescindibles`, yt: `qué ver en ${dest}` };
+}
+async function autoInvestigar(v, tipo) {
+  if (!tieneClave()) throw new Error('Para buscar en YouTube, blogs y artículos hace falta la clave de SerpApi (Ajustes). Mientras tanto usa los botones de búsqueda de abajo.');
+  if (!destActual(v)) throw new Error('Indica un destino en el cuestionario.');
+  const q = consultasInv(v, tipo);
+  const [yt, blogs, art] = await Promise.all([
+    bridge.serp({ engine: 'youtube', search_query: q.yt, gl: 'es', hl: 'es' }).catch(() => ({})),
+    bridge.serp({ engine: 'google', q: q.web + ' blog', num: '10' }).catch(() => ({})),
+    bridge.serp({ engine: 'google', q: q.web + ' -site:youtube.com', num: '10' }).catch(() => ({}))
+  ]);
+  const items = [];
+  (yt.video_results || []).slice(0, 8).forEach((x, i) => items.push({ id: uid(), cat: 'actividad', orden: i * 2, nombre: x.title, img: x.thumbnail && (x.thumbnail.static || x.thumbnail), precio: null, precioTxt: '', modo: 'total', url: x.link,
+    lineas: [x.channel && x.channel.name ? '📺 ' + x.channel.name : '', [x.views ? Number(x.views).toLocaleString('es-ES') + ' visualizaciones' : '', x.length, x.published_date].filter(Boolean).join(' · '), (x.description || '').slice(0, 140)],
+    etiquetas: [['YouTube', 'naranja']], proveedor: 'YouTube', sinPrecio: true, notas: 'Vídeo: ' + x.link }));
+  const vistos = new Set();
+  [...(blogs.organic_results || []), ...(art.organic_results || [])].forEach((x, i) => { if (!x.link || vistos.has(x.link)) return; vistos.add(x.link);
+    items.push({ id: uid(), cat: 'actividad', orden: i * 2 + 1, nombre: x.title, img: x.thumbnail, precio: null, precioTxt: '', modo: 'total', url: x.link,
+      lineas: ['🌐 ' + (x.source || x.displayed_link || ''), x.date || '', (x.snippet || '').slice(0, 180)], etiquetas: [[/blog/i.test(x.link + (x.source || '')) ? 'Blog' : 'Artículo', 'ambar']], proveedor: x.source || 'Web', sinPrecio: true, notas: 'Fuente: ' + x.link }); });
+  items.sort((a, b) => a.orden - b.orden);
+  return { items: items.slice(0, 24), fuente: 'YouTube, blogs y artículos', nota: '“' + q.web + '”' };
+}
+function panelInvestigar(tipo) {
+  const r = AUTO[autoKey(tipo)];
+  return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+    <div><h3 style="margin-top:0">🔎 Investigar en YouTube, blogs y artículos</h3><div class="sub">La app busca en vídeos, blogs de viajes y artículos las ${tipo === 'invNat' ? 'rutas y rincones naturales' : 'visitas y lugares'} más recomendados según tus filtros. Aprueba las que te interesen.</div></div>
+    <button class="btn" data-act="autoBuscar" data-tab="${tipo}">🔎 Investigar</button></div>
+    ${tieneClave() ? '' : avisoClave('en YouTube, blogs y artículos')}<div id="autoRes">${r ? pintarAuto(tipo, r) : ''}</div></div>`;
+}

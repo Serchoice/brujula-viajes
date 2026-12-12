@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-src https://maps.google.com https://www.google.com https://*.google.com">
+<title>Brújula Viajes</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="lateral">
+    <div class="marca">
+      <svg width="30" height="30" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="#F54E24" stroke-width="5"/><path d="M32 10 L39 32 L32 54 L25 32 Z" fill="#F54E24"/><path d="M32 32 L39 32 L32 54 Z" fill="#FF9900"/><circle cx="32" cy="32" r="4" fill="#2B2F32"/></svg>
+      <div>BRÚJULA<br><span>VIAJES</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-v="inicio">🧳 Mis viajes</button>
+      <button data-v="nuevo">➕ Nuevo viaje</button>
+      <button data-v="chollos">🔥 Chollos e ideas</button>
+      <button data-v="ajustes">⚙️ Ajustes</button>
+      <button data-v="acerca">ℹ️ Ayuda</button>
+    </nav>
+    <div class="pie">Versión 2.0.0<br>Datos guardados en tu PC</div>
+  </aside>
+  <main class="contenido" id="vista"></main>
+</div>
+<script src="leaflet.js"></script>
+<script src="providers.js"></script>
+<script src="themes.js"></script>
+<script src="reports.js"></script>
+<script src="app.js"></script>
+<script src="extras.js"></script>
+<script src="autosearch.js"></script>
+<script src="aeropuertos.js"></script>
+<script src="transport.js"></script>
+<script src="plan.js"></script>
+<script src="cupones.js"></script>
+</body>
+</html>

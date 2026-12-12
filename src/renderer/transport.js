@@ -1,0 +1,232 @@
+// Aeropuertos automáticos, alquiler de coche automático y traslados (aeropuerto/estación ↔ alojamiento)
+/* global bridge, ACT, S, DB, viaje, guardar, render, esc, uid, toast, errMsg, $, Calc, geocode, overpass, distKm, ptoDe, aj, destActual, tieneClave, panelAuto, AUTO, autoKey, mapsItems, sleep */
+
+// ---------------- Aeropuertos
+function aeropuertosCerca(p, n = 5, maxKm = 300, pais = '') {
+  return (window.AEROPUERTOS || []).filter(a => !pais || a[3] === pais).map(a => ({ iata: a[0], nombre: a[1], ciudad: a[2], pais: a[3], lat: a[4], lon: a[5], grande: a[6] === 'L', km: distKm(p, { lat: a[4], lon: a[5] }) }))
+    .filter(a => a.km <= maxKm).sort((a, b) => a.km * (a.grande ? 1 : 2.5) - b.km * (b.grande ? 1 : 2.5)).slice(0, n);
+}
+// Tiempo de vuelo aproximado entre dos aeropuertos: distancia en línea recta a ~750 km/h + 35 min de despegue y aterrizaje
+function tiempoVuelo(v) {
+  const o = aeropuerto(v.iataOrigen), d = aeropuerto(v.iataDestino); if (!o || !d) return null;
+  const km = distKm(o, d), min = Math.round(km / 750 * 60 + 35);
+  return { o, d, km, min, txt: fmtMin(Math.round(min / 5) * 5) };
+}
+function textoVuelo(v) {
+  if (v.transporte !== 'avion') return '';
+  const t = tiempoVuelo(v); const vu = (v.items || []).filter(i => i.cat === 'vuelo' && (i.estado === 'elegida' || i.estado === 'reservada') && (i.vueloMin || i.duracionMin))[0];
+  if (!t && !vu) return '';
+  return '✈️ Tiempo de vuelo ' + (vu ? 'del vuelo elegido: ' + fmtMin(vu.vueloMin || vu.duracionMin) + (vu.duracionMin && vu.vueloMin && vu.duracionMin > vu.vueloMin ? ' (total con escalas ' + fmtMin(vu.duracionMin) + ')' : '') : 'aproximado') + (t ? (vu ? ' · estimado ' : ' ') + (t.o.iata + ' → ' + t.d.iata) + ': ' + (vu ? '' : '') + '≈ ' + t.txt + ' (' + Math.round(t.km) + ' km en línea recta)' : '');
+}
+window.Vuelo = { tiempoVuelo, textoVuelo };
+const aeropuerto = iata => { const a = (window.AEROPUERTOS || []).find(x => x[0] === (iata || '').toUpperCase()); return a ? { iata: a[0], nombre: a[1], ciudad: a[2], lat: a[4], lon: a[5] } : null; };
+
+async function calcularAeropuertos(v) {
+  const out = { origen: [], destino: [] };
+  const reg = v.ambito === 'internacional' ? '' : 'es';
+  if (v.origen) out.origen = aeropuertosCerca(await geocode(v.origen, reg), 5, 300, reg ? 'ES' : '');
+  const d = (v.destinos || []).filter(Boolean);
+  if (d.length) out.destino = aeropuertosCerca(await geocode(d[0], reg), 5, 300, reg ? 'ES' : '');
+  return out;
+}
+// Rellena los códigos vacíos con el aeropuerto más adecuado
+async function autoCodigos(v) {
+  if (v.transporte !== 'avion') return;
+  try {
+    const ap = await calcularAeropuertos(v); v.aeropuertos = ap;
+    // Si el código elegido no está entre los aeropuertos cercanos (p. ej. se cambió el destino), se sustituye por el más adecuado
+    if (ap.origen[0] && (!v.iataOrigen || !ap.origen.some(a => a.iata === v.iataOrigen.toUpperCase()))) v.iataOrigen = ap.origen[0].iata;
+    if (ap.destino[0] && (!v.iataDestino || !ap.destino.some(a => a.iata === v.iataDestino.toUpperCase()))) v.iataDestino = ap.destino[0].iata;
+  } catch { /* sin conexión: se podrá hacer luego */ }
+}
+function chipsAeropuertos(lista, actual, lado) {
+  if (!lista || !lista.length) return '<span class="sub">Sin aeropuertos con vuelos regulares a menos de 300 km.</span>';
+  return `<div class="chips">${lista.map((a, i) => `<label class="chip ${a.iata === (actual || '').toUpperCase() ? 'on' : ''}" data-act="elegirAeropuerto" data-lado="${lado}" data-iata="${a.iata}" title="${esc(a.nombre)}">✈️ <b>${a.iata}</b>&nbsp;${esc(a.ciudad || a.nombre)} · ${Math.round(a.km)} km${i === 0 ? ' · recomendado' : ''}</label>`).join('')}</div>`;
+}
+function panelAeropuertos(v) {
+  const ap = v.aeropuertos;
+  const o = aeropuerto(v.iataOrigen), d = aeropuerto(v.iataDestino);
+  return `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><h3 style="margin-top:0">🛫 Aeropuertos</h3>
+    <div class="sub">Salida: <b>${o ? o.iata + ' · ' + esc(o.nombre) : 'sin elegir'}</b> · Llegada: <b>${d ? d.iata + ' · ' + esc(d.nombre) : 'sin elegir'}</b></div>${textoVuelo(v) ? `<div style="margin-top:6px;color:var(--ambar)">${esc(textoVuelo(v))}</div>` : ''}</div>
+    <button class="btn sec" data-act="buscarAeropuertos">📍 ${ap ? 'Recalcular' : 'Buscar'} aeropuertos cercanos</button></div>
+    ${ap ? `<h3>Cerca de ${esc(v.origen || 'tu origen')}</h3>${chipsAeropuertos(ap.origen, v.iataOrigen, 'origen')}<h3>Cerca de ${esc((v.destinos || [])[0] || 'tu destino')}</h3>${chipsAeropuertos(ap.destino, v.iataDestino, 'destino')}
+    <p class="sub" style="font-size:12px">Elige otro aeropuerto si te conviene: a veces uno más lejano tiene vuelos más baratos. Las búsquedas usarán los que marques.</p>` : ''}</div>`;
+}
+ACT.buscarAeropuertos = async el => {
+  const v = S.vista === 'editar' ? S.borrador : viaje();
+  if (S.vista === 'editar' && typeof leerForm === 'function') leerForm(); // eslint-disable-line no-undef
+  el.disabled = true; el.innerHTML = '<span class="cargando"></span> Buscando…';
+  try { await autoCodigos(Object.assign(v, { iataOrigen: v.iataOrigen || '', iataDestino: v.iataDestino || '' })); if (!v.aeropuertos) v.aeropuertos = await calcularAeropuertos(v); if (S.vista !== 'editar') await guardar(); }
+  catch (e) { toast('⚠️ ' + esc(errMsg(e))); }
+  render();
+};
+ACT.elegirAeropuerto = async el => {
+  const v = S.vista === 'editar' ? S.borrador : viaje();
+  if (S.vista === 'editar' && typeof leerForm === 'function') leerForm(); // eslint-disable-line no-undef
+  if (el.dataset.lado === 'origen') v.iataOrigen = el.dataset.iata; else v.iataDestino = el.dataset.iata;
+  if (S.vista !== 'editar') { v.trasladosCalc = null; await guardar(); }
+  render(); toast('✈️ Aeropuerto ' + el.dataset.iata + ' seleccionado');
+};
+
+// ---------------- Coche de alquiler automático
+async function puntoRecogida(v) {
+  if (v.transporte === 'avion' && v.alquilerLugar !== 'origen') { const a = aeropuerto(v.iataDestino); if (a) return { ...a, etiqueta: 'aeropuerto ' + a.iata }; }
+  const lugar = v.alquilerLugar === 'origen' ? v.origen : destActual(v);
+  if (!lugar) throw new Error('Indica origen y destino en el cuestionario.');
+  return { ...(await geocode(lugar)), etiqueta: lugar };
+}
+async function autoCoche(v) {
+  const c = await puntoRecogida(v);
+  const kayak = `https://www.kayak.es/cars/${encodeURIComponent(c.etiqueta.startsWith('aeropuerto') ? c.iata : c.etiqueta)}/${v.ida || ''}/${v.vuelta || ''}?sort=price_a`;
+  let items;
+  if (tieneClave()) {
+    const j = await bridge.serp({ engine: 'google_maps', type: 'search', q: 'alquiler de coches' + (v.vehiculoTipo ? ' ' + v.vehiculoTipo : ''), ll: `@${c.lat},${c.lon},13z` });
+    items = mapsItems(j.local_results || [], c, 'coche', () => 'Agencia de alquiler');
+  } else {
+    const els = await overpass(`nwr(around:15000,${c.lat},${c.lon})["amenity"="car_rental"]["name"];out tags center 100;`);
+    items = els.map(e => { const t = e.tags, pt = ptoDe(e), dist = distKm(c, pt); const dir = [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
+      return { id: uid(), cat: 'coche', nombre: t.name || t.brand, precio: null, modo: 'total', telefono: (t.phone || t['contact:phone'] || '').split(';')[0], direccion: dir, url: t.website || t['contact:website'] || '', dist, proveedor: 'OpenStreetMap',
+        lineas: ['A ' + dist.toFixed(1) + ' km de ' + c.etiqueta, t.opening_hours ? 'Horario: ' + t.opening_hours : '', t.phone ? '📞 ' + t.phone : '', dir ? '📍 ' + dir : ''] }; }).filter(i => i.nombre).sort((a, b) => a.dist - b.dist);
+  }
+  items.forEach(i => { i.precioTxt = 'Precio total con tasas: pulsa “Comparar precios”'; i.comparar = kayak; i.notas = [i.notas, 'Recogida cerca de ' + c.etiqueta, v.vehiculoTipo ? 'Tipo: ' + v.vehiculoTipo : ''].filter(Boolean).join(' · '); });
+  return { items: items.slice(0, 30), fuente: tieneClave() ? 'Google Maps' : 'OpenStreetMap', nota: 'agencias cerca de ' + c.etiqueta + (v.ida ? ' · fechas ' + Calc.fecha(v.ida) + ' – ' + Calc.fecha(v.vuelta) : ''), comparar: kayak };
+}
+
+// ---------------- Traslados
+const TARIFA_TAXI = () => ({ bajada: +(aj().taxiBajada ?? 4), km: +(aj().taxiKm ?? 1.2) });
+function fmtMin(m) { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; }
+
+async function puntoAlojamiento(v) {
+  const elegido = (v.items || []).filter(i => i.cat === 'alojamiento' && (i.estado === 'elegida' || i.estado === 'reservada')).sort((a, b) => (a.parada ?? 0) - (b.parada ?? 0))[0];
+  const dest = (v.destinos || []).filter(Boolean)[0] || '';
+  if (elegido) {
+    for (const q of [elegido.direccion, elegido.concepto + ', ' + dest]) {
+      if (!q) continue;
+      try { return { ...(await geocode(q)), etiqueta: elegido.concepto, exacto: true }; } catch { /* probamos la siguiente */ }
+    }
+  }
+  return { ...(await geocode(dest)), etiqueta: 'centro de ' + dest, exacto: false };
+}
+async function puntoLlegada(v, lado) {
+  if (v.transporte === 'avion') { const a = aeropuerto(lado === 'origen' ? v.iataOrigen : v.iataDestino); if (!a) throw new Error('Elige primero los aeropuertos en la pestaña Vuelos.'); return { ...a, etiqueta: a.nombre.replace(/ Airport$/, '') + ' (' + a.iata + ')', tipo: 'aeropuerto' }; }
+  const ciudad = lado === 'origen' ? v.origen : (v.destinos || []).filter(Boolean)[0];
+  for (const q of ['estación de tren ' + ciudad, 'estación ' + ciudad, ciudad]) { try { return { ...(await geocode(q)), etiqueta: q === ciudad ? ciudad : 'estación de ' + ciudad, tipo: 'estacion' }; } catch { /* siguiente */ } }
+  throw new Error('No se encontró la estación de ' + ciudad);
+}
+async function opcionesTramo(v, desde, hasta, tramoId) {
+  const per = Math.max(1, +v.personas || 1);
+  const r = await bridge.getJson(`https://router.project-osrm.org/route/v1/driving/${desde.lon},${desde.lat};${hasta.lon},${hasta.lat}?overview=false`);
+  const km = r.routes && r.routes[0] ? r.routes[0].distance / 1000 : distKm(desde, hasta) * 1.25;
+  const minCoche = r.routes && r.routes[0] ? r.routes[0].duration / 60 : km * 1.2;
+  const t = TARIFA_TAXI(); const taxis = Math.ceil(per / 4);
+  const ops = [{ id: 'taxi', nombre: 'Taxi o VTC (Uber, Cabify)', min: minCoche + 5, precio: Math.round((t.bajada + t.km * km) * taxis), precioTxt: `aprox. ${taxis > 1 ? taxis + ' taxis' : 'por vehículo'} (${t.bajada} € + ${t.km} €/km)`, detalle: 'Puerta a puerta. Pregunta si hay tarifa fija desde el aeropuerto.' }];
+  const gmaps = `https://www.google.com/maps/dir/?api=1&origin=${desde.lat},${desde.lon}&destination=${hasta.lat},${hasta.lon}&travelmode=transit`;
+  if (tieneClave()) {
+    try {
+      const j = await bridge.serp({ engine: 'google_maps_directions', start_coords: `${desde.lat},${desde.lon}`, end_coords: `${hasta.lat},${hasta.lon}`, travel_mode: '3', distance_unit: '0' });
+      (j.directions || []).slice(0, 4).forEach((d, i) => {
+        const tramos = (d.trips || []).filter(x => x.travel_mode && !/walk|pie/i.test(x.travel_mode));
+        const medios = tramos.map(x => x.title || x.travel_mode).join(' + ') || d.via || 'Transporte público';
+        const coste = typeof d.cost === 'number' ? d.cost : parseFloat(String(d.cost || '').replace(',', '.'));
+        ops.push({ id: 'tp' + i, nombre: medios, min: (d.duration || 0) / 60, precio: isFinite(coste) ? Math.round(coste * per * 100) / 100 : null, precioTxt: isFinite(coste) ? `${Calc.eur(coste)} por persona` : 'precio no disponible',
+          detalle: [d.via ? 'Vía ' + d.via : '', tramos.map(x => (x.title || '') + (x.start_stop && x.end_stop ? ` (${x.start_stop.name} → ${x.end_stop.name})` : '')).join(' · ')].filter(Boolean).join(' · '), url: gmaps });
+      });
+    } catch { /* seguimos con lo que hay */ }
+  }
+  if (!ops.some(o => o.id.startsWith('tp'))) ops.push({ id: 'tp', nombre: 'Transporte público (tren, metro o autobús)', min: null, precio: null, precioTxt: tieneClave() ? 'no se encontraron horarios' : 'con la clave de SerpApi la app calcula horarios y precios', detalle: 'Consulta líneas y horarios en Google Maps.', url: gmaps });
+  const comb = km => Math.round(km * (+(v.combustible || {}).consumo || +aj().consumo || 8) / 100 * (+(v.combustible || {}).precio || +aj().precioComb || 1.29) * 100) / 100;
+  if (tramoId === 'llegada') {
+    const alq = (v.items || []).find(i => i.cat === 'coche' && i.estado !== 'opcion');
+    ops.push({ id: 'alquiler', nombre: '🚗 Coche de alquiler (recogida en ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ')', min: minCoche + 20, precio: comb(km), precioTxt: 'solo gasolina; el alquiler va en la pestaña Alquiler coche' + (alq ? ' (' + alq.concepto + ')' : ''),
+      detalle: 'Recoges el coche al llegar y vas directo al alojamiento. Suma unos 20 min de trámites en el mostrador. Aparcamiento del alojamiento aparte.' });
+  }
+  if (tramoId === 'salida') ops.push({ id: 'propio', nombre: '🚙 Tu coche + aparcamiento', min: minCoche + 10, precio: comb(km), precioTxt: 'solo gasolina; añade el parking del ' + (v.transporte === 'avion' ? 'aeropuerto' : 'tren'), detalle: 'Útil si el parking de larga estancia sale más barato que los taxis de ida y vuelta.' });
+  if (!tramoId && (v.transporte === 'alquiler' || v.transporte === 'coche')) ops.push({ id: 'coche', nombre: v.transporte === 'alquiler' ? 'Tu coche de alquiler' : 'Tu coche', min: minCoche, precio: Math.round(km * (+(v.combustible || {}).consumo || aj().consumo) / 100 * (+(v.combustible || {}).precio || 1.55) * 100) / 100, precioTxt: 'solo combustible', detalle: 'Añade el aparcamiento si lo hay.' });
+  return { km, ops };
+}
+function recomendar(ops) {
+  const conPrecio = ops.filter(o => o.precio != null && o.min != null);
+  if (!conPrecio.length) return ops[0] && ops[0].id;
+  const rapido = Math.min(...conPrecio.map(o => o.min));
+  const ordenados = conPrecio.slice().sort((a, b) => a.precio - b.precio);
+  const barato = ordenados.find(o => !(o.min > rapido * 2 && o.min - rapido > 40)) || ordenados[0];
+  return barato.id;
+}
+async function calcularTraslados(v) {
+  if (!['avion', 'tren', 'ave'].includes(v.transporte)) return { tramos: [], nota: 'Viajas en coche: no hace falta traslado adicional.' };
+  const aloj = await puntoAlojamiento(v);
+  const tramos = [];
+  const llegada = await puntoLlegada(v, 'destino');
+  const t1 = await opcionesTramo(v, llegada, aloj, 'llegada');
+  tramos.push({ id: 'llegada', titulo: `Del ${llegada.etiqueta} al alojamiento`, de: llegada.etiqueta, a: aloj.etiqueta, ...t1, rec: recomendar(t1.ops), idaYVuelta: true });
+  if (v.origen) {
+    try {
+      const salida = await puntoLlegada(v, 'origen'); const casa = { ...(await geocode(v.origen)), etiqueta: v.origen };
+      if (distKm(casa, salida) > 1) { const t0 = await opcionesTramo(v, casa, salida, 'salida'); tramos.unshift({ id: 'salida', titulo: `De ${v.origen} al ${salida.etiqueta}`, de: v.origen, a: salida.etiqueta, ...t0, rec: recomendar(t0.ops), idaYVuelta: true }); }
+    } catch { /* sin tramo de salida */ }
+  }
+  return { tramos, alojExacto: aloj.exacto, fecha: new Date().toISOString() };
+}
+
+function textoTramo(t, v) {
+  const op = t.ops.map((o, i) => `${String(i + 1).padStart(2, '0')}. ${o.nombre}: ${o.min != null ? fmtMin(o.min) : 'tiempo variable'}, ${o.precio != null ? Calc.eur(o.precio) + ' (' + o.precioTxt + ')' : o.precioTxt}`);
+  return `${t.titulo.replace(/^De(l)? /, 'Desde e$1 ').replace('Desde el ', 'Desde el ')}: hay una distancia de ${t.km.toFixed(1)} km. Tienes varias opciones para llegar:\n` + op.join('\n');
+}
+function tTraslados(v) {
+  const c = v.trasladosCalc;
+  const intro = `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><h3 style="margin-top:0">🚕 Traslados</h3>
+    <div class="sub">Cómo ir de casa al ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} y del ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} de destino a tu alojamiento: distancia, opciones, tiempo y precio aproximado. Te recomiendo la mejor y tú das el visto bueno.</div></div>
+    <button class="btn" data-act="calcTraslados">🧭 ${c ? 'Recalcular' : 'Calcular'} traslados</button></div>
+    ${!['avion', 'tren', 'ave'].includes(v.transporte) ? '<div class="info">Este viaje es en coche: no necesitas traslados entre medios de transporte.</div>' : ''}
+    <div id="trasEstado"></div></div>`;
+  if (!c || !c.tramos) return kpisSafe(v) + intro;
+  const per = Math.max(1, +v.personas || 1);
+  const bloques = c.tramos.map(t => {
+    const sel = (v.trasladosSel || {})[t.id];
+    return `<div class="panel"><h3 style="margin-top:0">${esc(t.titulo)}</h3>
+      <p>Desde ${esc(t.de)} hasta ${esc(t.a)} hay una distancia de <b>${t.km.toFixed(1)} km</b>. Tienes varias opciones para llegar:</p>
+      <table class="tabla"><thead><tr><th>#</th><th>Opción</th><th class="num">Tiempo</th><th class="num">Precio aprox.</th><th></th></tr></thead><tbody>
+      ${t.ops.map((o, i) => `<tr><td>${String(i + 1).padStart(2, '0')}</td><td><b>${esc(o.nombre)}</b> ${o.id === t.rec ? '<span class="etiqueta naranja">Recomendada</span>' : ''} ${sel && sel.op === o.id ? '<span class="etiqueta verde">Aprobada</span>' : ''}<div class="sub" style="font-size:12px">${esc(o.detalle || '')}</div></td>
+        <td class="num">${o.min != null ? fmtMin(o.min) : '—'}</td><td class="num">${o.precio != null ? '<b>' + Calc.eur(o.precio) + '</b>' : '—'}<div class="sub" style="font-size:11px">${esc(o.precioTxt || '')}</div></td>
+        <td class="num">${o.url ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(o.url)}" data-titulo="Ruta">Ver</button> ` : ''}<button class="btn ${o.id === t.rec ? '' : 'borde'} peq" data-act="aprobarTraslado" data-t="${t.id}" data-o="${o.id}">${sel && sel.op === o.id ? '✓' : '👍 Me parece bien'}</button></td></tr>`).join('')}</tbody></table>
+      <label class="check-lista" style="display:block;margin-top:8px"><label><input type="checkbox" data-vuelta="${t.id}" ${(!sel || sel.vuelta !== false) ? 'checked' : ''}> Incluir también el trayecto de vuelta (el importe se multiplica por 2)</label></label>
+      ${t.ops.find(o => o.id === t.rec) ? `<div class="info">💡 Te recomiendo <b>${esc(t.ops.find(o => o.id === t.rec).nombre)}</b>: es la opción más económica sin perder demasiado tiempo. ¿Te parece bien? Pulsa “Me parece bien” en la opción que prefieras y la añado al presupuesto.</div>` : ''}</div>`;
+  }).join('');
+  const aviso = c.alojExacto ? '' : '<div class="aviso">Aún no has elegido alojamiento: he calculado hasta el centro del destino. Cuando elijas uno (⭐ Elegir) pulsa “Recalcular traslados”.</div>';
+  const total = Object.values(v.trasladosSel || {}).reduce((s, x) => s + (x.importe || 0), 0);
+  return kpisSafe(v) + intro + aviso + bloques + (total ? `<div class="panel"><h3 style="margin-top:0">Presupuesto del desplazamiento</h3><p>Traslados aprobados: <b>${Calc.eur(total)}</b> (${Calc.eur(total / per)} por persona). Ya están sumados al presupuesto del viaje y aparecen en el informe detallado.</p></div>` : '');
+}
+const kpisSafe = v => (typeof kpis === 'function' ? kpis(v) : ''); // eslint-disable-line no-undef
+ACT.calcTraslados = async el => {
+  const v = viaje(); el.disabled = true; $('#trasEstado').innerHTML = '<p><span class="cargando"></span> Calculando distancias y opciones de transporte…</p>';
+  try { if (v.transporte === 'avion' && (!v.iataOrigen || !v.iataDestino)) await autoCodigos(v); v.trasladosCalc = await calcularTraslados(v); await guardar(); render(); }
+  catch (e) { el.disabled = false; $('#trasEstado').innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
+};
+ACT.aprobarTraslado = async el => {
+  const v = viaje(); const t = v.trasladosCalc.tramos.find(x => x.id === el.dataset.t); const o = t.ops.find(x => x.id === el.dataset.o);
+  const chk = document.querySelector(`[data-vuelta="${t.id}"]`); const vuelta = chk ? chk.checked : true;
+  v.trasladosSel = v.trasladosSel || {};
+  v.items = (v.items || []).filter(i => i.trasladoId !== t.id);
+  const yaEnRuta = o.id === 'alquiler' && v.combAlquiler && v.combAlquiler.coste;
+  const importe = yaEnRuta ? 0 : (o.precio || 0) * (vuelta ? 2 : 1);
+  v.trasladosSel[t.id] = { op: o.id, vuelta, importe };
+  v.items.push({ id: uid(), cat: 'traslado', trasladoId: t.id, estado: 'elegida', modo: 'total', concepto: t.titulo + ': ' + o.nombre + (vuelta ? ' (ida y vuelta)' : ''), proveedor: o.nombre, url: o.url || '', precio: importe,
+    notas: `${t.km.toFixed(1)} km · ${o.min != null ? fmtMin(o.min) : 'tiempo variable'} · ${o.precioTxt || ''}${o.precio == null ? ' · precio pendiente' : ''}${yaEnRuta ? ' · la gasolina ya está en “Ruta y gasolina”' : ''}` });
+  await guardar(); render(); toast('👍 Traslado aprobado y añadido al presupuesto');
+};
+document.addEventListener('change', async e => {
+  const c = e.target.closest('[data-vuelta]'); if (!c) return;
+  const v = viaje(); const sel = (v.trasladosSel || {})[c.dataset.vuelta]; if (!sel) return;
+  const b = document.querySelector(`[data-act=aprobarTraslado][data-t="${c.dataset.vuelta}"][data-o="${sel.op}"]`); if (b) ACT.aprobarTraslado(b);
+});
+
+// Informe: sección de traslados
+function seccionTraslados(v) {
+  const c = v.trasladosCalc; if (!c || !c.tramos || !c.tramos.length) return [];
+  return c.tramos.map(t => {
+    const sel = (v.trasladosSel || {})[t.id];
+    return { titulo: 'Traslado: ' + t.titulo, parrafos: [`Distancia::${t.km.toFixed(1)} km desde ${t.de} hasta ${t.a}`, sel ? `Opción elegida::${(t.ops.find(o => o.id === sel.op) || {}).nombre}${sel.vuelta ? ' (ida y vuelta)' : ''} · ${Calc.eur(sel.importe)}` : 'Opción elegida::pendiente de aprobar'],
+      tabla: { cabecera: ['#', 'Opción', 'Tiempo', 'Precio aprox.', ''], filas: t.ops.map((o, i) => [String(i + 1).padStart(2, '0'), o.nombre + (o.detalle ? ' · ' + o.detalle : ''), o.min != null ? fmtMin(o.min) : '—', o.precio != null ? Calc.eur(o.precio) : '—', (sel && sel.op === o.id ? 'Elegida' : '') + (o.id === t.rec ? (sel && sel.op === o.id ? ' · ' : '') + 'Recomendada' : '')]) } };
+  });
+}
+window.Traslados = { seccion: seccionTraslados, texto: textoTramo };

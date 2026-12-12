@@ -1,0 +1,89 @@
+# Brújula Viajes 1.8 — app de escritorio para Windows 10/11
+
+## Instalar
+- **BrujulaViajes-Instalador-1.8.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
+- **BrujulaViajes-Portable-1.8.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
+
+Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la primera vez: pulsa **"Más información" → "Ejecutar de todas formas"**.
+
+## Qué hace
+1. **Cuestionario de viaje** (5 pasos): nombre, fechas, personas, origen, temática, transporte, uno o varios destinos, nacional/internacional, detalles, tipo de alojamiento y servicios, precios mín./máx., estancia mínima, habitaciones, rutas por la naturaleza, restaurantes y presupuesto.
+2. **Buscadores** con tus datos ya rellenados (alojamiento, trenes, vuelos, coche de alquiler, actividades). Se abren en un navegador dentro de la app para reservar; el botón **"➕ Guardar en mi viaje"** apunta la opción y su precio.
+3. **Ruta y gasolina**: km y tiempo por tramo, mapa, y coste de combustible con el precio medio real del día (Ministerio).
+4. **Viaje temático** (terror, medieval, cine, gastronomía, vino, naturaleza, Navidad, arte u otra): imprescindibles, rutas con guía, dónde comer, y en terror: escape rooms, pasajes del terror y espectáculos.
+5. **Rutas y naturaleza**: cascadas, monumentos naturales, miradores, senderos… con distancia, longitud máxima, a pie/coche y dificultad.
+6. **Restaurantes y bares**: distancia, teléfono, carta/web, vegano/vegetariano/sin gluten/sin lactosa, aptos para niños, y búsquedas por precio.
+7. **Presupuesto** y **informes** (resumen, detallado y para agente de viajes) en **PDF o Word**, o impresos.
+8. **Chollos e ideas**: ofertas recientes y buscadores "a cualquier lugar".
+9. Lista de equipaje automática, tiempo en destino, copia de seguridad.
+
+## Novedades 1.9
+- Rutas con varias paradas: en el cuestionario indicas cuántas noches duermes en cada parada (0 = solo de paso, sin pernoctar). En Alojamiento la búsqueda va parada a parada: primero la primera, con sus fechas y el precio de sus noches, luego la siguiente. Las paradas sin noche no piden alojamiento. El Resumen muestra cada alojamiento con su parada, fechas y noches.
+- Nuevos tipos de alojamiento: pensión y hostal.
+- Viajes en avión: ya no aparece la pestaña Trenes.
+- Buscadores de webs externas (por ejemplo Sixt al teclear el lugar de recogida): no salían sugerencias porque el navegador de la app se identificaba como Chrome pero sus "señas" internas decían otra cosa, y los sistemas antirrobots de esas webs bloqueaban las sugerencias. Ahora se presenta como Chrome de forma coherente. Si alguna web siguiera fallando, en Ajustes puedes marcar "Abrir las webs en mi navegador normal".
+- Traslados: nueva opción "Coche de alquiler (recogida en el aeropuerto o estación)" hasta el alojamiento, y "Tu coche + aparcamiento" para ir de casa al aeropuerto.
+- Ruta y gasolina: en viajes en avión o tren, nuevo apartado "Gasolina del coche de alquiler" que calcula los km desde el aeropuerto o estación de destino hasta el alojamiento (y por todas las paradas) y la vuelta, más los km extra que pongas. Se suma al presupuesto.
+
+## Novedades 1.8
+- Al editar una opción (actividad, alojamiento, etc.) puedes poner el precio en otra moneda (yenes, dólares, libras…). La app lo convierte a euros con el cambio del día del Banco Central Europeo y guarda el precio original en las notas.
+- Navegador de la app: menú "🇪🇸 Traducir al español" (o Ctrl+T, o clic derecho) para ver traducida cualquier página, por ejemplo en japonés. Pulsándolo otra vez vuelves al original. También puedes traducir solo el texto seleccionado.
+- Vuelos: tiempo aproximado de vuelo entre los aeropuertos elegidos, y en cada vuelo encontrado el tiempo de vuelo y el total con escalas. Aparece también en el Resumen y en los informes.
+
+## Novedades 1.7
+- Corregida la localización de lugares: antes se tomaba el primer resultado del mundo y, si el servidor principal fallaba, el de respaldo podía dar otro país (p. ej. Granada de Nicaragua). Ahora, en viajes nacionales solo se buscan lugares de España y en internacionales se prioriza el más relevante. Al abrir la app se borran los lugares guardados con el método antiguo y se recalculan las rutas afectadas. Afecta a km, aeropuertos, distancias, tiempo y restaurantes de cualquier destino.
+- Aeropuertos: en viajes nacionales solo se proponen aeropuertos españoles y los códigos se revisan al cambiar el destino.
+- Resumen: cada alojamiento aparece una sola vez (con precio por noche y total) y no se cuenta dos veces en el presupuesto. Elegir de nuevo el mismo alojamiento ya no lo duplica.
+- Resumen e informes: con coche propio no aparecen transporte ni traslados. Las actividades muestran los km desde el alojamiento.
+- Km de ida, km de vuelta y total estimado en Resumen, Ruta e informes.
+- Combustible por defecto: 8 l/100 km y 1,29 €/l (se cambia en Ajustes).
+- Arreglado el tiempo en destino, que no se cargaba.
+
+## Novedades 1.6
+- Se quita la pestaña "Presupuesto": todo está en "Resumen", incluida la gestión de opciones y gastos (al final de la pestaña).
+- Resumen: la gasolina se calcula sola (ruta por carretera y precio medio oficial del día) y se suma al total aproximado, con el detalle de km, litros y €/l.
+- Con coche propio también desaparece "Alquiler coche".
+- Restaurantes: la búsqueda empieza por Tripadvisor (resultados dentro de la app, completados con teléfono, dirección y distancia de Google Maps). Los enlaces a Tripadvisor se abren en tu navegador habitual, porque Tripadvisor bloquea los navegadores integrados.
+
+## Novedades 1.5
+- Alojamiento: opción "Solo en la localidad" o "Con alrededores" (10, 25 o 50 km), filtro por tipo (casas rurales, hoteles, cabañas, campings, apartamentos, pensiones y hostales), localidad y km al destino bajo cada foto, y resultados de Tripadvisor (con su valoración).
+- Restaurantes: opción "Solo en la localidad" o "Incluir alrededores".
+- Actividades: botón "Comprar entradas" (web oficial, GetYourGuide, Tiqets, Civitatis, Tripadvisor o teléfono) y "Ya tengo las entradas" para apuntar el precio como gasto fijo.
+- Ficha de excursión: si al vídeo o blog le faltan datos, la app busca la excursión en otras webs y en el mapa, contrasta los datos y rellena la respuesta más probable (marcada como "≈ contrastado"). Incluye el aparcamiento más próximo.
+- "Informes" pasa a ser la última pestaña, después de "Resumen". Si viajas en coche propio desaparecen Vuelos, Trenes y Traslados.
+
+## Novedades 1.4
+- Actividades: buscador por palabras o nombres ("castillo", "museo del Prado"…) y nuevo filtro "Lugares de interés" (monumentos, miradores, castillos, ruinas).
+- Excursiones y rutas de naturaleza: los km y minutos en coche se calculan desde el alojamiento elegido o reservado. Al elegir otro alojamiento se recalculan solos (también hay un botón "Recalcular km desde mi alojamiento").
+- Alojamiento: botón "Reservar alojamiento ahora" al aprobarlo, con las ofertas encontradas (precio por web), la web oficial, Booking.com, Google Hoteles y el teléfono. "Ya lo he reservado" lo marca como gasto fijo.
+- Versión portátil (sin instalación) además del instalador.
+
+## Novedades 1.3
+- Alojamiento: filtros (precio máximo por noche primero, orden por precio/valoración/servicios, valoración mínima) y búsqueda por nombre con disponibilidad en las fechas o fines de semana más cercanos.
+- Vídeos y blogs: botones "Ver" y "Elegir". "Elegir" crea una ficha de excursión (cómo llegar, distancia, duración, desnivel, dificultad, si es familiar, acceso) que va al resumen y al informe detallado.
+- Plan de desayunos, comidas y cenas por día, con restaurantes asignados y estimación del resto.
+- Resumen al final, con teléfonos, direcciones, distancias y gastos fijos/aproximados.
+- Más robustez si OpenStreetMap está saturado: más servidores, reintentos, caché de 7 días y, con clave de SerpApi, Google Maps como alternativa.
+
+## Novedades 1.2
+- **🚗 Alquiler de coche automático**: la app busca agencias en el punto de recogida (aeropuerto, estación o ciudad) y compara precios totales.
+- **✈️ Aeropuertos automáticos**: elige el aeropuerto más adecuado cerca del origen y del destino y te muestra alternativas.
+- **🚕 Traslados**: de casa al aeropuerto/estación y de allí al alojamiento: distancia, opciones (taxi, tren, metro, autobús), tiempo y precio aproximado, con recomendación y tu visto bueno. Se suman al presupuesto y salen en el informe detallado.
+
+## Novedades 1.1
+- **🤖 Búscalo por mí**: la app busca alojamientos, vuelos, actividades y restaurantes con precios reales y tú los apruebas (✅ Aprobar / ⭐ Elegir).
+- **🔎 Investigar**: busca rutas y lugares en YouTube, blogs y artículos.
+- Requiere una clave gratuita de SerpApi (250 búsquedas/mes): Ajustes → "Clave de SerpApi". Sin clave, alojamientos y actividades se buscan en OpenStreetMap (sin precios).
+- Varios tipos de alojamiento a la vez.
+- En el navegador interno: clic derecho sobre un enlace → "Guardar este enlace en mi viaje", o "Guardar en mi viaje" en una página de Google para elegir el resultado concreto.
+- Los informes incluyen nombre, teléfono y dirección de lo elegido.
+
+## Datos
+Todo se guarda en tu PC (`%APPDATA%\brujula-viajes\brujula-datos.json`). Ajustes → Copia de seguridad.
+
+## Desarrollo
+```
+npm install
+npm start              # ejecutar en modo desarrollo
+npm run dist:win       # generar el ejecutable (en Windows)
+```

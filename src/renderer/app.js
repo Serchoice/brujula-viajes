@@ -1,0 +1,737 @@
+// Brújula Viajes - interfaz
+/* global window, document, L, Proveedores, ProvUtil, Calc, Informes */
+const bridge = window.api;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const hoy = () => new Date().toISOString().slice(0, 10);
+const errMsg = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '').replace(/^OSM_SATURADO: /, '').replace(/^fetch failed$/, 'sin conexión a internet o servicio no disponible');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let DB = { viajes: [], ajustes: {}, cache: {} };
+const S = { vista: 'inicio', viajeId: null, tab: 'resumen', paso: 0, borrador: null, destSel: 0, map: null, chollos: null };
+
+const AJ_DEF = {
+  consumo: 8, precioComb: 1.29, combustible: 'gasolina95', nombreContacto: '', telefono: '', email: '',
+  feeds: [{ nombre: 'Viajeros Piratas', url: 'https://www.viajerospiratas.es/feed' }]
+};
+const aj = () => Object.assign({}, AJ_DEF, DB.ajustes || {});
+const viaje = () => DB.viajes.find(v => v.id === S.viajeId);
+async function guardar() { await bridge.save(DB); }
+
+function toast(msg, ms = 3200) {
+  const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+function modal(html, onMount) {
+  const f = document.createElement('div'); f.className = 'modal-fondo';
+  f.innerHTML = `<div class="modal">${html}</div>`;
+  f.addEventListener('mousedown', e => { if (e.target === f) f.remove(); });
+  document.body.appendChild(f); if (onMount) onMount(f);
+  return f;
+}
+function confirmar(texto) {
+  return new Promise(res => {
+    const m = modal(`<h2>Confirmar</h2><p>${texto}</p><div class="acciones" style="justify-content:flex-end;margin-top:18px"><button class="btn sec" data-r="0">Cancelar</button><button class="btn peligro" data-r="1">Sí, continuar</button></div>`);
+    m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { m.remove(); res(b.dataset.r === '1'); });
+  });
+}
+
+// ------------------------------------------------------------------ Navegación
+function ir(vista, extra = {}) { Object.assign(S, { vista }, extra); render(); }
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  if (b.dataset.v === 'nuevo') return nuevoViaje();
+  ir(b.dataset.v);
+});
+
+function render() {
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('activo', b.dataset.v === S.vista || (S.vista === 'editar' && b.dataset.v === 'nuevo' && !S.borrador?.id) || (S.vista === 'viaje' && b.dataset.v === 'inicio')));
+  if (S.map) { S.map.remove(); S.map = null; }
+  const el = $('#vista');
+  const V = { inicio: vInicio, editar: vEditar, viaje: vViaje, chollos: vChollos, ajustes: vAjustes, acerca: vAcerca }[S.vista] || vInicio;
+  el.innerHTML = V();
+  el.scrollTop = 0;
+  if (S.vista === 'viaje') montarViaje();
+  if (S.vista === 'chollos') cargarChollos();
+  if (S.vista === 'editar') montarEditar();
+  if (S.vista === 'ajustes') bridge.dataPath().then(p => { const r = $('#rutaDatos'); if (r) r.textContent = 'Archivo de datos: ' + p; });
+}
+
+document.addEventListener('submit', e => e.preventDefault());
+// Acciones con data-act (evita JavaScript en línea)
+const ACT = {};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const f = ACT[el.dataset.act]; if (f) { e.preventDefault(); f(el, e); }
+});
+
+ACT.abrir = el => (aj().navExterno ? bridge.openExternal(el.dataset.url) : bridge.openBrowser(el.dataset.url, el.dataset.titulo));
+ACT.externo = el => bridge.openExternal(el.dataset.url);
+ACT.copiar = el => { bridge.copy(el.dataset.texto); toast('📋 Copiado al portapapeles'); };
+ACT.verViaje = el => ir('viaje', { viajeId: el.dataset.id, tab: 'resumen', destSel: 0 });
+ACT.tab = el => { S.tab = el.dataset.tab; render(); };
+
+// ------------------------------------------------------------------ Inicio
+function vInicio() {
+  const vs = DB.viajes.slice().sort((a, b) => (a.ida || '9').localeCompare(b.ida || '9'));
+  const tarjetas = vs.map(v => {
+    const b = Calc.presupuesto(v);
+    const futuro = v.ida && v.ida >= hoy();
+    const dias = v.ida ? Math.ceil((new Date(v.ida) - new Date(hoy())) / 86400000) : null;
+    return `<div class="tarjeta clic" data-act="verViaje" data-id="${v.id}"><div class="franja"></div>
+      <div style="display:flex;justify-content:space-between;gap:8px"><h3>${esc(v.nombre || 'Viaje sin nombre')}</h3>
+      ${futuro ? `<span class="etiqueta naranja">${dias === 0 ? '¡Hoy!' : 'en ' + dias + ' días'}</span>` : v.ida ? '<span class="etiqueta">Pasado</span>' : ''}</div>
+      <div class="meta">📍 ${esc((v.destinos || []).filter(Boolean).join(' → ') || 'Destino por decidir')}<br>
+      📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)}<br>👥 ${v.personas || 1} personas · ${esc(Calc.TRANSPORTE[v.transporte] || '')}<br>
+      🧾 ${(v.items || []).length} opciones guardadas</div>
+      <div style="margin-top:10px" class="precio">${Calc.eur(b.total)} <span class="sub" style="font-size:12px;font-weight:400">estimado</span></div></div>`;
+  }).join('');
+  return `<div class="cabecera"><div><h1>Mis viajes</h1><div class="sub">Organiza tus escapadas, compara precios y genera informes.</div></div>
+    <div class="acciones"><button class="btn" data-act="nuevo">➕ Nuevo viaje</button><button class="btn sec" data-act="irChollos">🔥 No sé a dónde ir</button></div></div>
+    ${vs.length ? `<div class="tarjetas">${tarjetas}</div>` : `<div class="vacio">
+      <svg width="90" height="90" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="#F54E24" stroke-width="3"/><path d="M32 10 L39 32 L32 54 L25 32 Z" fill="#F54E24"/></svg>
+      <h2>Aún no tienes viajes</h2><p>Crea tu primer viaje respondiendo al cuestionario, o busca chollos si aún no sabes a dónde ir.</p>
+      <div class="acciones" style="justify-content:center"><button class="btn" data-act="nuevo">➕ Crear mi primer viaje</button><button class="btn sec" data-act="irChollos">🔥 Ver chollos</button></div></div>`}`;
+}
+ACT.nuevo = () => nuevoViaje();
+ACT.irChollos = () => ir('chollos');
+
+// ------------------------------------------------------------------ Cuestionario
+function nuevoViaje() {
+  const a = aj();
+  S.borrador = { nombre: '', ida: '', vuelta: '', personas: 2, transporte: 'coche', rutaTipo: 'unico', ambito: 'nacional', origen: a.origenHabitual || '', destinos: [''],
+    detalles: '', iataOrigen: '', iataDestino: '', alojamientos: ['hotel'], servicios: [], precioModo: 'indiferente', precioMin: '', precioMax: '', estancia: '1', nochesMin: 2,
+    personasHab: 2, habitaciones: 1, alquilerLugar: 'destino', vehiculoTipo: '', idaYVuelta: true, presupuestoMax: '', notas: '', tematica: '', tematicaTexto: '' };
+  ir('editar', { paso: 0 });
+}
+ACT.editar = () => { S.borrador = JSON.parse(JSON.stringify(viaje())); ir('editar', { paso: 0 }); };
+
+const PASOS = ['El viaje', 'Destino y transporte', 'Alojamiento', 'Rutas y comida', 'Presupuesto y notas'];
+function radios(name, opts, val) {
+  return `<div class="chips">${Object.entries(opts).map(([k, l]) => `<label class="chip ${val === k ? 'on' : ''}"><input type="radio" name="${name}" value="${k}" ${val === k ? 'checked' : ''}>${l}</label>`).join('')}</div>`;
+}
+function vEditar() {
+  const v = S.borrador, p = S.paso;
+  const pasos = PASOS.map((t, i) => `<span class="paso ${i === p ? 'activo' : i < p ? 'hecho' : ''}">${i + 1}. ${t}</span>`).join('');
+  let f = '';
+  if (p === 0) f = `
+    <div class="campo completo"><label class="titulo">Nombre del viaje</label><input type="text" name="nombre" value="${esc(v.nombre)}" placeholder="Ej.: Escapada rural de invierno"></div>
+    <div class="campo"><label class="titulo">Fecha de ida</label><input type="date" name="ida" value="${v.ida}" min="${hoy()}"></div>
+    <div class="campo"><label class="titulo">Fecha de vuelta</label><input type="date" name="vuelta" value="${v.vuelta}" min="${v.ida || hoy()}"></div>
+    <div class="campo"><label class="titulo">Número de personas</label><input type="number" name="personas" min="1" max="40" value="${v.personas}"></div>
+    <div class="campo"><label class="titulo">Ciudad de salida (origen)</label><input type="text" name="origen" value="${esc(v.origen)}" placeholder="Ej.: Madrid"></div>
+    <div class="campo completo"><label class="titulo">¿Viaje temático?</label>${radios('tematica', Object.assign({ '': 'Sin temática' }, Object.fromEntries(Object.entries(Temas.TEMAS).map(([k, t]) => [k, t.emoji + ' ' + t.nombre])), { personalizada: '✨ Otra temática…' }), v.tematica || '')}
+      ${v.tematica === 'personalizada' ? `<input style="margin-top:8px" type="text" name="tematicaTexto" value="${esc(v.tematicaTexto)}" placeholder="Ej.: Harry Potter, Egipto antiguo, jazz, vikingos…">` : ''}
+      <div class="ayuda">La app buscará lugares, rutas con guía, sitios para comer y sugerencias de esa temática.</div></div>`;
+  if (p === 1) f = `
+    <div class="campo completo"><label class="titulo">Medio de transporte</label>${radios('transporte', Calc.TRANSPORTE, v.transporte)}</div>
+    <div class="campo"><label class="titulo">Ruta</label>${radios('rutaTipo', { unico: 'Un destino', varios: 'Varios destinos' }, v.rutaTipo)}</div>
+    <div class="campo"><label class="titulo">Destino</label>${radios('ambito', { nacional: 'Nacional', internacional: 'Internacional' }, v.ambito)}</div>
+    <div class="campo completo lista-destinos"><label class="titulo">${v.rutaTipo === 'varios' ? 'Destinos en orden de visita' : 'Destino'}</label>
+      ${v.destinos.map((d, i) => `<div class="fila"><input type="text" data-dest="${i}" value="${esc(d)}" placeholder="Ciudad o pueblo, p. ej. Albarracín, Teruel">${v.rutaTipo === 'varios' && v.destinos.length > 1 ? `<span style="flex:0 0 auto;display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px">🛏️ Noches<input type="number" min="0" max="60" data-noches="${i}" value="${(Calc.paradas(Object.assign({}, v, { destinos: v.destinos.map(x => x || '?') }))[i] || {}).noches ?? 0}" style="width:70px" title="0 = sin pernoctar"></span>` : ''}${v.rutaTipo === 'varios' && v.destinos.length > 1 ? `<button class="btn sec peq" style="flex:0" data-act="quitarDest" data-i="${i}">✕</button>` : ''}</div>`).join('')}
+      ${v.rutaTipo === 'varios' ? '<button class="btn borde peq" data-act="addDest">➕ Añadir parada</button>' : ''}
+      ${v.rutaTipo === 'varios' && v.destinos.length > 1 ? `<div class="ayuda" style="margin-top:6px">Indica cuántas noches duermes en cada parada (0 = solo de paso, sin pernoctar). El viaje tiene ${Calc.noches(v)} noches${v.nochesParada ? '; ahora suman ' + v.nochesParada.reduce((s, x) => s + (+x || 0), 0) : ''}. La búsqueda de alojamiento se hará parada por parada, con sus fechas.</div>` : ''}
+      ${Temas.tema(v) && Temas.tema(v).destinos.length ? `<div class="ayuda" style="margin-top:8px">Destinos recomendados para “${esc(Temas.tema(v).nombre)}”:</div><div class="chips" style="margin-top:6px">${Temas.tema(v).destinos.map(d => `<span class="chip" data-act="usarDest" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div>` : ''}</div>
+    <div class="campo completo"><label class="titulo">Detalles del destino</label><textarea name="detalles" placeholder="Lugares exactos, zonas, barrios, qué queréis ver…">${esc(v.detalles)}</textarea></div>
+    ${v.transporte === 'avion' ? `<div class="campo completo"><label class="titulo">Aeropuertos</label><button class="btn sec peq" data-act="buscarAeropuertos">📍 Buscar aeropuertos cerca del origen y del destino</button>
+      ${v.aeropuertos ? `<div class="ayuda" style="margin-top:8px">Salida:</div>${chipsAeropuertos(v.aeropuertos.origen, v.iataOrigen, 'origen')}<div class="ayuda" style="margin-top:8px">Llegada:</div>${chipsAeropuertos(v.aeropuertos.destino, v.iataDestino, 'destino')}` : '<div class="ayuda">Si no eliges, la app pondrá automáticamente el aeropuerto más adecuado.</div>'}</div>
+      <div class="campo"><label class="titulo">Aeropuerto de salida (código)</label><input type="text" name="iataOrigen" maxlength="3" value="${esc(v.iataOrigen)}" placeholder="${ProvUtil.iata('', v.origen) || 'MAD'}"><div class="ayuda">Opcional. Se deduce de la ciudad si es conocida.</div></div>
+      <div class="campo"><label class="titulo">Aeropuerto de llegada (código)</label><input type="text" name="iataDestino" maxlength="3" value="${esc(v.iataDestino)}" placeholder="${ProvUtil.iata('', v.destinos[0]) || 'BCN'}"></div>` : ''}
+    ${v.transporte === 'alquiler' ? `<div class="campo"><label class="titulo">Recoger el coche en</label>${radios('alquilerLugar', { origen: 'Origen', destino: 'Destino' }, v.alquilerLugar)}</div>
+      <div class="campo"><label class="titulo">Tipo de vehículo</label><select name="vehiculoTipo">${['', 'Pequeño', 'Compacto', 'Familiar', 'SUV', 'Monovolumen / 7 plazas', 'Furgoneta', 'Eléctrico'].map(o => `<option ${v.vehiculoTipo === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>` : ''}
+    ${Calc.usaCoche({ transporte: v.transporte }) ? `<div class="campo"><label class="titulo">¿Volver al origen al final?</label>${radios('idaYVuelta', { si: 'Sí, ida y vuelta', no: 'No' }, v.idaYVuelta ? 'si' : 'no')}</div>` : ''}`;
+  if (p === 2) f = `
+    <div class="campo completo"><label class="titulo">Tipo de alojamiento (puedes elegir varios)</label><div class="chips">${Object.entries(Calc.ALOJ).map(([k, l]) => `<label class="chip"><input type="checkbox" name="alojamientos" value="${k}" ${Calc.tiposAloj(v).includes(k) ? 'checked' : ''}>✔ ${l}</label>`).join('')}</div></div>
+    <div class="campo completo"><label class="titulo">Servicios del alojamiento</label><div class="chips">${Object.entries(Calc.SERV).map(([k, l]) => `<label class="chip"><input type="checkbox" name="servicios" value="${k}" ${v.servicios.includes(k) ? 'checked' : ''}>✔ ${l}</label>`).join('')}</div></div>
+    <div class="campo"><label class="titulo">Precio por noche</label>${radios('precioModo', { indiferente: 'Indiferente', rango: 'Mínimo / máximo' }, v.precioModo)}
+      ${v.precioModo === 'rango' ? `<div class="fila" style="margin-top:8px"><input type="number" name="precioMin" min="0" placeholder="Mín. €" value="${v.precioMin}"><input type="number" name="precioMax" min="0" placeholder="Máx. €" value="${v.precioMax}"></div>` : ''}</div>
+    <div class="campo"><label class="titulo">Estancia mínima</label>${radios('estancia', { 1: '1 noche', varias: 'Más noches' }, String(v.estancia))}
+      ${v.estancia === 'varias' ? `<input style="margin-top:8px" type="number" name="nochesMin" min="2" value="${v.nochesMin}">` : ''}</div>
+    ${Calc.tiposAloj(v).includes('hotel') ? `<div class="campo"><label class="titulo">Personas por habitación</label><input type="number" name="personasHab" min="1" max="6" value="${v.personasHab}"></div>
+      <div class="campo"><label class="titulo">Número de habitaciones</label><input type="number" name="habitaciones" min="1" max="20" value="${v.habitaciones}"><div class="ayuda">Sugerido: ${Math.ceil((+v.personas || 1) / Math.max(1, +v.personasHab || 2))}</div></div>` : ''}`;
+  if (p === 3) f = `
+    <div class="campo completo"><h3 style="margin:0">🥾 Rutas por la naturaleza</h3></div>
+    <div class="campo completo"><label class="titulo">¿Quieres que te proponga rutas y rincones naturales (cascadas, monumentos naturales, miradores…)?</label>${radios('quiereRutas', { si: 'Sí', no: 'No' }, v.quiereRutas === false ? 'no' : 'si')}</div>
+    ${v.quiereRutas === false ? '' : FormsExtra.formNaturaleza(FormsExtra.prefN(v))}
+    <div class="campo completo"><h3 style="margin:10px 0 0">🍽️ Restaurantes y bares</h3></div>
+    <div class="campo completo"><label class="titulo">¿Quieres que te busque restaurantes y bares cerca del destino?</label>${radios('quiereComida', { si: 'Sí', no: 'No' }, v.quiereComida === false ? 'no' : 'si')}</div>
+    ${v.quiereComida === false ? '' : FormsExtra.formComida(FormsExtra.prefC(v))}`;
+  if (p === 4) f = `
+    <div class="campo"><label class="titulo">Presupuesto máximo total (opcional)</label><input type="number" name="presupuestoMax" min="0" value="${v.presupuestoMax}" placeholder="€"></div>
+    <div class="campo"></div>
+    <div class="campo completo"><label class="titulo">Notas y deseos</label><textarea name="notas" placeholder="Mascotas, accesibilidad, celebraciones, horarios…">${esc(v.notas)}</textarea></div>
+    <div class="campo completo info">Al guardar podrás buscar alojamiento, trenes, vuelos, coches y actividades con estos datos ya rellenados, calcular la ruta y el combustible, y generar los informes.</div>`;
+  return `<div class="cabecera"><div><h1>${v.id ? 'Editar viaje' : 'Nuevo viaje'}</h1><div class="sub">Responde al cuestionario; podrás cambiarlo después.</div></div></div>
+    <div class="pasos">${pasos}</div>
+    <div class="panel"><form class="form" id="formViaje">${f}</form></div>
+    <div class="acciones" style="justify-content:space-between"><button class="btn sec" data-act="pasoAtras" ${p === 0 ? 'disabled' : ''}>◀ Anterior</button>
+    <div class="acciones">${v.id ? '<button class="btn sec" data-act="cancelarEd">Cancelar</button>' : ''}${p < PASOS.length - 1 ? '<button class="btn" data-act="pasoSig">Siguiente ▶</button>' : ''}<button class="btn ${p < PASOS.length - 1 ? 'borde' : ''}" data-act="guardarViaje">💾 Guardar viaje</button></div></div>`;
+}
+function leerForm() {
+  const v = S.borrador, f = $('#formViaje'); if (!f) return;
+  f.querySelectorAll('input[name]:not([type=radio]):not([type=checkbox]), select[name], textarea[name]').forEach(i => { if (!/^[nc][A-Z]/.test(i.name)) v[i.name] = i.value; });
+  f.querySelectorAll('input[type=radio]:checked').forEach(i => { if (/^[nc][A-Z]/.test(i.name)) return; v[i.name] = ['idaYVuelta', 'quiereRutas', 'quiereComida'].includes(i.name) ? i.value === 'si' : i.value; });
+  if (f.querySelector('[name=nMaxKm]')) v.prefNaturaleza = FormsExtra.leerNaturaleza(f);
+  if (f.querySelector('[name=cRadio]')) v.prefComida = FormsExtra.leerComida(f);
+  if (f.querySelector('input[name=alojamientos]')) { v.alojamientos = [...f.querySelectorAll('input[name=alojamientos]:checked')].map(i => i.value); delete v.alojamiento; }
+  if (f.querySelector('input[name=servicios]')) v.servicios = [...f.querySelectorAll('input[name=servicios]:checked')].map(i => i.value);
+  f.querySelectorAll('[data-dest]').forEach(i => { v.destinos[+i.dataset.dest] = i.value; });
+  if (f.querySelector('[data-noches]')) { v.nochesParada = []; f.querySelectorAll('[data-noches]').forEach(i => { v.nochesParada[+i.dataset.noches] = Math.max(0, +i.value || 0); }); }
+}
+function montarEditar() {
+  const f = $('#formViaje');
+  f.addEventListener('change', e => {
+    if (e.target.type === 'radio' || e.target.name === 'alojamientos' || e.target.name === 'ida' || e.target.name === 'personasHab' || e.target.name === 'personas') { leerForm(); const y = $('#vista').scrollTop; render(); $('#vista').scrollTop = y; }
+  });
+}
+function validar(p) {
+  const v = S.borrador;
+  if (p === 0) {
+    if (!v.nombre.trim()) return 'Ponle un nombre al viaje.';
+    if (v.ida && v.vuelta && v.vuelta < v.ida) return 'La fecha de vuelta no puede ser anterior a la de ida.';
+    if (+v.personas < 1) return 'Indica al menos 1 persona.';
+  }
+  if (p === 1 && !v.destinos.some(d => d.trim())) return 'Indica al menos un destino.';
+  if (p === 1 && v.rutaTipo === 'varios' && v.nochesParada && v.destinos.length > 1 && v.nochesParada.reduce((s, x) => s + (+x || 0), 0) > Calc.noches(v)) return 'Las noches de las paradas suman más que las noches del viaje (' + Calc.noches(v) + ').';
+  if (p === 2 && !Calc.tiposAloj(v).length) return 'Elige al menos un tipo de alojamiento.';
+  if (p === 2 && v.precioModo === 'rango' && +v.precioMax && +v.precioMin > +v.precioMax) return 'El precio mínimo es mayor que el máximo.';
+  return '';
+}
+ACT.pasoSig = () => { leerForm(); const e = validar(S.paso); if (e) return toast('⚠️ ' + e); S.paso++; render(); };
+ACT.pasoAtras = () => { leerForm(); S.paso = Math.max(0, S.paso - 1); render(); };
+ACT.usarDest = el => { leerForm(); const ds = S.borrador.destinos; const i = ds.findIndex(d => !d.trim()); if (i >= 0) ds[i] = el.dataset.d; else if (S.borrador.rutaTipo === 'varios') ds.push(el.dataset.d); else ds[0] = el.dataset.d; render(); };
+ACT.addDest = () => { leerForm(); S.borrador.destinos.push(''); render(); };
+ACT.quitarDest = el => { leerForm(); S.borrador.destinos.splice(+el.dataset.i, 1); if (S.borrador.nochesParada) S.borrador.nochesParada.splice(+el.dataset.i, 1); render(); };
+ACT.cancelarEd = () => ir('viaje');
+ACT.guardarViaje = async () => {
+  leerForm();
+  for (let i = 0; i <= S.paso; i++) { const e = validar(i); if (e) { S.paso = i; render(); return toast('⚠️ ' + e); } }
+  if (!S.borrador.nombre.trim()) { S.paso = 0; render(); return toast('⚠️ Ponle un nombre al viaje.'); }
+  const v = S.borrador;
+  v.destinos = v.destinos.map(d => d.trim()).filter(Boolean);
+  if (v.transporte === 'avion') { if (!v.iataOrigen || !v.iataDestino) toast('✈️ Buscando los aeropuertos más adecuados…'); await autoCodigos(v); } if (!v.destinos.length) v.destinos = [''];
+  if (v.rutaTipo === 'unico') v.destinos = v.destinos.slice(0, 1);
+  if (v.id) { const i = DB.viajes.findIndex(x => x.id === v.id); const prev = DB.viajes[i]; if (prev.ruta && JSON.stringify([prev.origen, prev.destinos, prev.idaYVuelta]) !== JSON.stringify([v.origen, v.destinos, v.idaYVuelta])) v.ruta = null; DB.viajes[i] = v; }
+  else { v.id = uid(); v.creado = new Date().toISOString(); v.items = []; v.combustible = { tipo: aj().combustible, consumo: aj().consumo, precio: +aj().precioComb || 1.29, fuente: 'Precio aproximado por defecto (Ajustes)' }; DB.viajes.push(v); }
+  await guardar(); S.borrador = null; toast('✅ Viaje guardado'); ir('viaje', { viajeId: v.id, tab: 'resumen', destSel: 0 });
+};
+
+// ------------------------------------------------------------------ Vista de viaje
+const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
+const tabsDe = v => TABS.filter(([k]) => !(v.transporte === 'coche' && ['vuelos', 'trenes', 'traslados', 'coche'].includes(k)) && !(v.transporte === 'avion' && k === 'trenes') && !(['tren', 'ave'].includes(v.transporte) && k === 'vuelos'));
+function vViaje() {
+  const v = viaje(); if (!v) return vInicio();
+  if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
+  const tabs = tabsDe(v).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
+  const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
+  return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
+    <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
+    <div class="acciones"><button class="btn sec" data-act="editar">✏️ Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
+    <div class="tabs">${tabs}</div>${cuerpo}`;
+}
+ACT.irInicio = () => ir('inicio');
+ACT.duplicar = async () => { const c = JSON.parse(JSON.stringify(viaje())); c.id = uid(); c.nombre += ' (copia)'; DB.viajes.push(c); await guardar(); toast('Viaje duplicado'); ir('viaje', { viajeId: c.id }); };
+ACT.borrarViaje = async () => { if (!(await confirmar('¿Borrar el viaje “' + esc(viaje().nombre) + '” y todas sus opciones? No se puede deshacer.'))) return; DB.viajes = DB.viajes.filter(v => v.id !== S.viajeId); await guardar(); ir('inicio'); };
+
+function kpis(v) {
+  const b = Calc.presupuesto(v);
+  const sobre = +v.presupuestoMax && b.total > +v.presupuestoMax;
+  return `<div class="kpis"><div class="kpi"><div class="l">Total estimado</div><div class="v" style="color:${sobre ? 'var(--error)' : 'var(--ambar)'}">${Calc.eur(b.total)}</div></div>
+    <div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(b.porPersona)}</div></div>
+    <div class="kpi"><div class="l">Noches</div><div class="v">${b.noches}</div></div>
+    ${v.ruta ? (() => { const k = Calc.kmIdaVuelta(v); return k && k.vuelve ? `<div class="kpi"><div class="l">Km ida / vuelta</div><div class="v">${Math.round(k.ida).toLocaleString('es-ES')} / ${Math.round(k.vuelta).toLocaleString('es-ES')}</div><div class="sub" style="font-size:11px">Total estimado ${Math.round(k.total).toLocaleString('es-ES')} km</div></div>` : `<div class="kpi"><div class="l">Km de ida</div><div class="v">${Math.round(v.ruta.totalKm).toLocaleString('es-ES')}</div></div>`; })() : ''}
+    ${+v.presupuestoMax ? `<div class="kpi"><div class="l">Presupuesto máx.</div><div class="v">${Calc.eur(+v.presupuestoMax)}</div></div>` : ''}</div>
+    ${sobre ? '<div class="aviso">⚠️ El total estimado supera tu presupuesto máximo. Revisa las opciones más baratas en cada categoría.</div>' : ''}`;
+}
+
+function tResumen(v) {
+  const b = Calc.presupuesto(v);
+  const filas = b.filas.map(f => `<tr><td>${f.label}</td><td>${f.estimado ? '<span class="etiqueta">Estimado</span>' : '<span class="etiqueta verde">Elegido</span>'}</td><td class="num">${Calc.eur(f.importe)}</td></tr>`).join('');
+  const pend = [];
+  if (!(v.items || []).some(i => i.cat === 'alojamiento')) pend.push(['alojamiento', '🏨 Buscar alojamiento']);
+  if (Calc.usaCoche(v) && !v.ruta) pend.push(['ruta', '🗺️ Calcular la ruta y la gasolina']);
+  if ((v.transporte === 'tren' || v.transporte === 'ave') && !(v.items || []).some(i => i.cat === 'tren')) pend.push(['trenes', '🚆 Buscar billetes de tren']);
+  if (v.transporte === 'avion' && !(v.items || []).some(i => i.cat === 'vuelo')) pend.push(['vuelos', '✈️ Buscar vuelos']);
+  if (v.transporte === 'alquiler' && !(v.items || []).some(i => i.cat === 'coche')) pend.push(['coche', '🚗 Buscar coche de alquiler']);
+  if (!(v.items || []).some(i => i.cat === 'actividad')) pend.push(['actividades', '🎟️ Buscar actividades y entradas']);
+  if (['avion', 'tren', 'ave'].includes(v.transporte) && !(v.items || []).some(i => i.cat === 'traslado')) pend.push(['traslados', '🚕 Planificar traslados al alojamiento']);
+  if (v.quiereRutas !== false) pend.push(['naturaleza', '🥾 Ver rutas y rincones naturales']);
+  if (v.quiereComida !== false && !(v.items || []).some(i => i.cat === 'comida')) pend.push(['comida', '🍽️ Buscar restaurantes y bares']);
+  return kpis(v) + `<div class="dos-col"><div class="panel"><h3>Presupuesto por categorías</h3>
+    ${filas ? `<table class="tabla"><tbody>${filas}<tr class="total"><td>Total</td><td></td><td class="num">${Calc.eur(b.total)}</td></tr></tbody></table>` : '<p class="sub">Aún no hay precios. Guarda opciones desde los buscadores para ver el presupuesto.</p>'}</div>
+    <div class="panel"><h3>Próximos pasos</h3>${pend.length ? pend.map(([t, l]) => `<p><button class="btn borde peq" data-act="tab" data-tab="${t}">${l}</button></p>`).join('') : '<p>✅ ¡Todo listo! Genera los informes en la pestaña <a href="#" data-act="tab" data-tab="informes">Informes</a>.</p>'}
+    <h3>Tiempo en destino</h3><div id="tiempo"><span class="cargando"></span> Consultando previsión…</div></div></div>`;
+}
+
+// --------- Viaje temático
+function tTematico(v) {
+  const t = Temas.tema(v);
+  if (!t) return `<div class="panel"><h3 style="margin-top:0">Convierte este viaje en un viaje temático</h3><p class="sub">Elige una temática y la app te propondrá lugares que visitar, rutas con guía, sitios temáticos para comer o cenar y otras ideas.</p>
+    <div class="chips">${Object.entries(Temas.TEMAS).map(([k, x]) => `<span class="chip" data-act="ponerTema" data-k="${k}">${x.emoji} ${esc(x.nombre)}</span>`).join('')}<span class="chip" data-act="ponerTema" data-k="personalizada">✨ Otra temática…</span></div></div>`;
+  const dests = (v.destinos || []).filter(Boolean);
+  const dest = dests[S.destSel] || dests[0] || '';
+  const sel = dests.length > 1 ? `<div class="chips" style="margin-bottom:12px">${dests.map((d, i) => `<label class="chip ${i === (S.destSel || 0) ? 'on' : ''}" data-act="destSel" data-i="${i}">📍 ${esc(d)}</label>`).join('')}</div>` : '';
+  const dest_ = Temas.destacados(v, dest);
+  const enPlan = new Set((v.items || []).map(i => i.concepto));
+  const tarj = dest_.map(([n, d, tipo]) => `<div class="prov"><div class="nombre">${esc(n)} <span class="etiqueta ${tipo === 'ruta' ? 'ambar' : 'naranja'}">${tipo === 'ruta' ? 'Ruta con guía' : 'Lugar'}</span></div><div class="nota">${esc(d)}</div>
+    <div class="acciones"><button class="btn peq" data-act="abrir" data-url="https://www.google.com/search?hl=es&q=${encodeURIComponent(n + ' entradas horario precio')}" data-titulo="${esc(n)}">🔍 Info y entradas</button>
+    <button class="btn sec peq" data-act="abrir" data-url="https://www.getyourguide.es/s/?q=${encodeURIComponent(n)}" data-titulo="${esc(n)}">Tours</button>
+    ${enPlan.has(n) ? '<span class="etiqueta verde">En tu plan</span>' : `<button class="btn borde peq" data-act="addPlan" data-n="${esc(n)}" data-d="${esc(d)}">➕ Al plan</button>`}</div></div>`).join('');
+  const grupos = Temas.busquedas(v, dest).map(g => `<h3>${esc(g.grupo)}</h3><div class="proveedores">${g.items.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta naranja">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">🔍 Buscar</button><button class="btn sec peq" data-act="externo" data-url="${esc(p.url)}">↗</button></div></div>`).join('')}</div>`).join('');
+  return `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h3 style="margin-top:0">${t.emoji} Viaje temático: ${esc(t.nombre)}</h3><div class="sub">Búsquedas preparadas para ${esc(dest || 'tu destino')} y la temática elegida. Guarda lo que te guste con “➕ Al plan” o desde el navegador.</div></div>
+    <button class="btn sec peq" data-act="editar">Cambiar temática</button></div><div style="margin-top:14px">${sel}
+    ${dest_.length ? `<h3>⭐ Imprescindibles en ${esc(dest)}</h3><div class="proveedores">${tarj}</div>` : (dest ? `<div class="info">No tengo una selección propia para ${esc(dest)} en esta temática; usa las búsquedas de abajo, que se adaptan a cualquier destino.</div>` : '')}
+    ${dest ? grupos : '<div class="aviso">Añade un destino en el cuestionario para afinar las búsquedas.</div>'}</div></div>
+    ${dest ? panelInvestigar('invTema') : ''}
+    <div class="dos-col"><div class="panel"><h3 style="margin-top:0">💡 Sugerencias</h3><ul style="line-height:1.7">${t.ideas.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>
+    ${t.destinos.length ? `<div class="panel"><h3 style="margin-top:0">🧭 Otros destinos para esta temática</h3><div class="chips">${t.destinos.map(d => `<span class="chip" data-act="temaNuevo" data-k="${v.tematica}" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div><p class="sub" style="font-size:12px">Pulsa uno para crear un nuevo viaje temático con ese destino.</p></div>` : ''}</div>`;
+}
+ACT.ponerTema = async el => {
+  const v = viaje();
+  if (el.dataset.k === 'personalizada') { S.borrador = JSON.parse(JSON.stringify(v)); S.borrador.tematica = 'personalizada'; return ir('editar', { paso: 0 }); }
+  v.tematica = el.dataset.k; await guardar(); render();
+};
+ACT.addPlan = async el => {
+  const v = viaje(); v.items = v.items || [];
+  v.items.push({ id: uid(), cat: 'actividad', estado: 'opcion', modo: 'persona', concepto: el.dataset.n, proveedor: 'Viaje temático', url: '', precio: 0, notas: el.dataset.d + ' (añade el precio de la entrada o del tour)' });
+  await guardar(); render(); toast('➕ Añadido a tus actividades. Edita el precio en la pestaña Actividades.');
+};
+ACT.temaNuevo = el => { nuevoViaje(); S.borrador.tematica = el.dataset.k; S.borrador.destinos = [el.dataset.d]; S.borrador.ambito = /España|Madrid|Toledo|Navarra|Zaragoza|Ávila|Segovia|Sigüenza|Albarracín|Almería|Girona|Peñíscola|Bilbao|San Sebastián|Logroño|Sevilla|Rioja|Ribera|Priorat|Jerez|Picos|Pirineo|Gredos|Asturias|Vigo|Barcelona/.test(el.dataset.d) ? 'nacional' : 'internacional'; render(); };
+
+// --------- Tiempo (Open-Meteo, sin clave)
+async function cargarTiempo(v) {
+  const el = $('#tiempo'); if (!el) return;
+  const dest = (v.destinos || []).find(Boolean);
+  if (!dest || !v.ida) { el.innerHTML = '<span class="sub">Indica destino y fechas para ver el tiempo.</span>'; return; }
+  try {
+    const g0 = await geocode(dest); const p = { latitude: g0.lat, longitude: g0.lon };
+    const fin = v.vuelta || v.ida;
+    const diasHasta = (new Date(v.ida) - new Date(hoy())) / 86400000;
+    let url, nota;
+    if (diasHasta <= 14 && diasHasta >= 0) { url = `https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&start_date=${v.ida}&end_date=${fin < addDays(hoy(), 15) ? fin : addDays(hoy(), 15)}`; nota = 'Previsión para tus fechas'; }
+    else { const y = s => (+s.slice(0, 4) - 1) + s.slice(4); const fin2 = addDays(v.ida, Math.min(10, Calc.noches(v))); url = `https://archive-api.open-meteo.com/v1/archive?latitude=${p.latitude}&longitude=${p.longitude}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto&start_date=${y(v.ida)}&end_date=${y(fin2)}`; nota = 'Aún falta para la previsión: así fue el tiempo en esas fechas el año pasado'; }
+    const w = await bridge.getJson(url); const d = w.daily; if (!d || !d.time) throw new Error('sin datos de previsión');
+    const ico = c => c === 0 ? '☀️' : c <= 3 ? '⛅' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️';
+    el.innerHTML = `<div class="sub" style="margin-bottom:6px">${nota} · ${esc(p.name)}${p.admin1 ? ', ' + esc(p.admin1) : ''}</div><div class="tiempo">${d.time.map((t, i) => `<div class="dia"><div>${new Date(t + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' })}</div><div style="font-size:22px">${ico(d.weather_code[i])}</div><div class="t">${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</div><div class="sub" style="font-size:11px">${d.precipitation_probability_max ? (d.precipitation_probability_max[i] ?? '-') + ' % lluvia' : (d.precipitation_sum[i] ?? 0) + ' mm'}</div></div>`).join('')}</div>`;
+  } catch (e) { el.innerHTML = `<span class="sub">No se pudo obtener el tiempo (${esc(errMsg(e))}).</span>`; }
+}
+function addDays(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+
+// --------- Ruta y combustible
+function tRuta(v) {
+  const r = v.ruta, c = v.combustible || {};
+  const puntos = [v.origen, ...(v.destinos || [])].filter(Boolean);
+  const tabla = r ? `<table class="tabla"><thead><tr><th>Desde</th><th>Hasta</th><th class="num">Distancia</th><th class="num">Tiempo</th></tr></thead><tbody>
+    ${r.tramos.map(t => `<tr><td>${esc(t.de)}</td><td>${esc(t.a)}</td><td class="num">${Math.round(t.km)} km</td><td class="num">${Math.floor(t.min / 60)} h ${Math.round(t.min % 60)} min</td></tr>`).join('')}
+    ${(() => { const k = Calc.kmIdaVuelta(v); return k && k.vuelve ? `<tr><td colspan="2"><b>Ida</b></td><td class="num"><b>${Math.round(k.ida)} km</b></td><td class="num">${Math.floor(k.minIda / 60)} h ${Math.round(k.minIda % 60)} min</td></tr><tr><td colspan="2"><b>Vuelta</b></td><td class="num"><b>${Math.round(k.vuelta)} km</b></td><td class="num">${Math.floor(k.minVuelta / 60)} h ${Math.round(k.minVuelta % 60)} min</td></tr>` : ''; })()}
+    <tr class="total"><td>Total estimado</td><td></td><td class="num">${Math.round(r.totalKm)} km</td><td class="num">${Math.floor(r.tramos.reduce((s, t) => s + t.min, 0) / 60)} h ${Math.round(r.tramos.reduce((s, t) => s + t.min, 0) % 60)} min</td></tr></tbody></table>` : '';
+  const comb = Calc.combustible(v);
+  const usa = Calc.usaCoche(v);
+  return kpis(v) + `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div><h3 style="margin:0">Ruta: ${esc(puntos.join(' → '))}${v.idaYVuelta && usa ? ' → ' + esc(v.origen) : ''}</h3><div class="sub">Distancias por carretera calculadas con OpenStreetMap.</div></div>
+    <div class="acciones"><button class="btn" data-act="calcRuta">🗺️ ${r ? 'Recalcular' : 'Calcular'} ruta</button>
+    <button class="btn sec" data-act="abrir" data-url="https://www.google.com/maps/dir/${puntos.concat(v.idaYVuelta && usa ? [v.origen] : []).map(encodeURIComponent).join('/')}" data-titulo="Ruta en Google Maps">Ver en Google Maps</button>
+    <button class="btn sec" data-act="abrir" data-url="https://www.viamichelin.es/" data-titulo="ViaMichelin">Peajes (ViaMichelin)</button></div></div>
+    <div id="rutaEstado"></div>${puntos.length < 2 ? '<div class="aviso">Indica la ciudad de salida y el destino en el cuestionario para calcular la ruta.</div>' : ''}
+    ${puntos.length >= 2 ? mapaGoogle(v, puntos.concat(v.idaYVuelta && usa ? [v.origen] : [])) : ''}${tabla}</div>
+    ${usa ? `<div class="panel"><h3>⛽ Gasto en combustible</h3>
+    <div class="form" style="grid-template-columns:repeat(4,1fr)">
+      <div class="campo"><label class="titulo">Combustible</label><select id="cTipo">${Object.entries(Calc.COMB).map(([k, l]) => `<option value="${k}" ${c.tipo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Consumo (l/100 km)</label><input type="number" id="cConsumo" step="0.1" min="1" value="${c.consumo ?? aj().consumo}"></div>
+      <div class="campo"><label class="titulo">Precio (€/litro)</label><input type="number" id="cPrecio" step="0.001" min="0" value="${c.precio ?? ''}" placeholder="Pulsa “Precio real”"></div>
+      <div class="campo"><label class="titulo">Peajes y parking (€)</label><input type="number" id="cPeajes" min="0" step="0.01" value="${v.peajes ?? ''}"></div></div>
+    <div class="acciones" style="margin-top:12px"><button class="btn" data-act="precioReal">📡 Precio real medio de hoy</button><button class="btn sec" data-act="guardarComb">💾 Guardar</button></div>
+    <div id="fuelInfo">${c.fuente ? `<div class="sub" style="margin-top:8px">Precio: ${esc(c.fuente)} ${c.fecha ? '· ' + esc(c.fecha) : ''}</div>` : ''}</div>
+    ${comb ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><div class="l">Litros</div><div class="v">${comb.litros.toFixed(1)}</div></div><div class="kpi"><div class="l">Coste combustible</div><div class="v" style="color:var(--ambar)">${Calc.eur(comb.coste)}</div></div><div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(comb.coste / Math.max(1, +v.personas))}</div></div></div>` : (r ? '' : '<p class="sub">Calcula la ruta para estimar el gasto.</p>')}
+    ${v.ambito === 'internacional' ? '<div class="aviso">El precio real automático es la media de España. En el extranjero, introduce el precio del país de destino.</div>' : ''}</div>`
+    : '<div class="info">Has elegido viajar en ' + esc(Calc.TRANSPORTE[v.transporte] || '') + '. Las distancias sirven de referencia; el gasto de combustible del viaje principal solo se calcula para coche propio o de alquiler.</div>' + panelCombAlquiler(v)}`;
+}
+// Gasolina del coche de alquiler recogido en el aeropuerto/estación de destino
+function panelCombAlquiler(v) {
+  if (!['avion', 'tren', 'ave'].includes(v.transporte)) return '';
+  const a = v.combAlquiler || {}, lugar = v.transporte === 'avion' ? 'aeropuerto' : 'estación';
+  return `<div class="panel"><h3 style="margin-top:0">🚗⛽ Gasolina del coche de alquiler</h3>
+    <div class="sub">Si alquilas un coche al llegar, calcula la gasolina desde el ${lugar} de destino hasta el alojamiento y la vuelta${(v.destinos || []).filter(Boolean).length > 1 ? ', pasando por todas las paradas de la ruta' : ''}. Añade los km que pienses hacer allí (excursiones, visitas).</div>
+    <div class="form" style="grid-template-columns:repeat(4,1fr);margin-top:10px">
+      <div class="campo"><label class="titulo">Km extra en destino</label><input type="number" id="caExtra" min="0" step="1" value="${a.extraKm ?? (v.excursiones || []).reduce((s, x) => s + 2 * (+x.km || 0), 0) ?? 0}"></div>
+      <div class="campo"><label class="titulo">Consumo (l/100 km)</label><input type="number" id="caConsumo" step="0.1" min="1" value="${a.consumo ?? aj().consumo ?? 8}"></div>
+      <div class="campo"><label class="titulo">Precio (€/litro)</label><input type="number" id="caPrecio" step="0.001" min="0" value="${a.precio ?? aj().precioComb ?? 1.29}"></div>
+      <div class="campo"><label class="titulo">&nbsp;</label><button class="btn" data-act="calcCombAlq">🧮 ${a.coste != null ? 'Recalcular' : 'Calcular'}</button></div></div>
+    <div id="caEstado"></div>
+    ${a.coste != null ? `<table class="tabla" style="margin-top:10px"><tbody>${(a.tramos || []).map(t => `<tr><td>${esc(t.de)} → ${esc(t.a)}</td><td class="num">${t.km.toFixed(1)} km</td></tr>`).join('')}
+      ${a.extraKm ? `<tr><td>Km extra en destino</td><td class="num">${(+a.extraKm).toFixed(0)} km</td></tr>` : ''}
+      <tr class="total"><td>Total: ${a.km.toFixed(0)} km · ${a.litros.toFixed(1)} litros</td><td class="num">${Calc.eur(a.coste)}</td></tr></tbody></table>
+      <div class="sub" style="margin-top:6px">Sumado al presupuesto como “Gasolina coche de alquiler”. El precio del alquiler va en la pestaña Alquiler coche. <button class="btn borde peq" data-act="quitarCombAlq">Quitar del presupuesto</button></div>` : ''}
+    ${v.ambito === 'internacional' ? '<div class="aviso">En el extranjero, pon el precio de la gasolina del país de destino.</div>' : ''}</div>`;
+}
+ACT.calcCombAlq = async el => {
+  const v = viaje(), st = $('#caEstado'); el.disabled = true; st.innerHTML = '<p><span class="cargando"></span> Calculando la ruta del coche de alquiler…</p>';
+  try {
+    if (v.transporte === 'avion' && (!v.iataOrigen || !v.iataDestino) && typeof autoCodigos === 'function') await autoCodigos(v); // eslint-disable-line no-undef
+    const llegada = await puntoLlegada(v, 'destino'); // eslint-disable-line no-undef
+    const alojs = Calc.unicos((v.items || []).filter(i => i.cat === 'alojamiento' && (i.estado === 'elegida' || i.estado === 'reservada'))).sort((a, b) => (a.parada ?? 0) - (b.parada ?? 0));
+    const pts = [];
+    if (alojs.length) { for (const al of alojs) { const p = al.lat != null ? { lat: +al.lat, lon: +al.lon } : await geocode(al.direccion || al.concepto + ', ' + (al.paradaNombre || destActual(v))).catch(() => null); if (p) pts.push({ ...p, etiqueta: al.concepto }); } }
+    if (!pts.length) for (const d of (v.destinos || []).filter(Boolean)) pts.push({ ...(await geocode(d)), etiqueta: d });
+    const ruta = [llegada, ...pts, llegada];
+    const r = await bridge.getJson('https://router.project-osrm.org/route/v1/driving/' + ruta.map(c => c.lon + ',' + c.lat).join(';') + '?overview=false');
+    const tramos = ruta.slice(1).map((p, i) => ({ de: ruta[i].etiqueta, a: p.etiqueta, km: r.routes && r.routes[0] && r.routes[0].legs ? r.routes[0].legs[i].distance / 1000 : distKm(ruta[i], p) * 1.25 }));
+    const extraKm = Math.max(0, +$('#caExtra').value || 0), consumo = +$('#caConsumo').value || 8, precio = +$('#caPrecio').value || 1.29;
+    const km = tramos.reduce((s, t) => s + t.km, 0) + extraKm, litros = km * consumo / 100;
+    v.combAlquiler = { tramos, extraKm, consumo, precio, km, litros, coste: Math.round(litros * precio * 100) / 100, fecha: new Date().toISOString() };
+    await guardar(); render(); toast('⛽ Gasolina del coche de alquiler: ' + Calc.eur(v.combAlquiler.coste));
+  } catch (e) { el.disabled = false; st.innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
+};
+ACT.quitarCombAlq = async () => { const v = viaje(); delete v.combAlquiler; await guardar(); render(); };
+ACT.calcRuta = async () => {
+  const v = viaje(); const usa = Calc.usaCoche(v);
+  const puntos = [v.origen, ...(v.destinos || [])].filter(Boolean);
+  if (puntos.length < 2) return toast('⚠️ Faltan origen o destino');
+  if (usa && v.idaYVuelta) puntos.push(v.origen);
+  const st = $('#rutaEstado'); st.innerHTML = '<p><span class="cargando"></span> Localizando lugares…</p>';
+  try {
+    const coords = [];
+    for (const p of puntos) {
+      coords.push(await geocode(p));
+    }
+    st.innerHTML = '<p><span class="cargando"></span> Calculando distancias por carretera…</p>';
+    const r = await bridge.getJson('https://router.project-osrm.org/route/v1/driving/' + coords.map(c => c.lon + ',' + c.lat).join(';') + '?overview=full&geometries=geojson');
+    if (r.code !== 'Ok') throw new Error('No hay ruta por carretera entre estos puntos.');
+    const ruta = r.routes[0];
+    v.ruta = { tramos: ruta.legs.map((l, i) => ({ de: puntos[i], a: puntos[i + 1], km: l.distance / 1000, min: l.duration / 60 })), totalKm: ruta.distance / 1000, geo: ruta.geometry.coordinates.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 800)) === 0), puntos: coords.map((c, i) => ({ ...c, etiqueta: puntos[i] })), fecha: new Date().toISOString() };
+    await guardar(); render(); toast('🗺️ Ruta calculada: ' + Math.round(v.ruta.totalKm) + ' km');
+  } catch (e) { st.innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
+};
+function leerComb() {
+  const v = viaje(); v.combustible = v.combustible || {};
+  v.combustible.tipo = $('#cTipo').value; v.combustible.consumo = +$('#cConsumo').value || 0;
+  const p = $('#cPrecio').value; if (p !== '' && +p !== v.combustible.precio) { v.combustible.precio = +p; v.combustible.fuente = v.combustible.fuente && v.combustible._auto === +p ? v.combustible.fuente : 'Introducido manualmente'; }
+  v.peajes = $('#cPeajes').value;
+}
+ACT.guardarComb = async () => { leerComb(); await guardar(); render(); toast('💾 Guardado'); };
+ACT.precioReal = async el => {
+  leerComb(); el.disabled = true; $('#fuelInfo').innerHTML = '<p><span class="cargando"></span> Consultando precios oficiales de más de 11.000 gasolineras…</p>';
+  const f = await bridge.fuel(true); el.disabled = false;
+  const v = viaje();
+  if (f.error) { $('#fuelInfo').innerHTML = `<div class="aviso">⚠️ ${esc(f.error)}</div>`; return; }
+  const tipo = v.combustible.tipo;
+  const precio = f.medias[tipo];
+  if (!precio) { $('#fuelInfo').innerHTML = '<div class="aviso">No hay datos para ese combustible.</div>'; return; }
+  Object.assign(v.combustible, { precio, _auto: precio, fuente: 'media nacional de ' + f.estaciones + ' gasolineras (Ministerio)', fecha: f.fecha });
+  await guardar(); render(); toast('⛽ Precio medio actualizado: ' + precio.toFixed(3) + ' €/l' + (f.aviso ? ' (' + f.aviso + ')' : ''), 5000);
+};
+// Mapa de Google Maps incrustado con la ruta (sin clave). Respaldo: mapa abierto de OpenStreetMap
+function urlMapaGoogle(puntos) {
+  const q = p => encodeURIComponent(p).replace(/%20/g, '+');
+  return 'https://maps.google.com/maps?hl=es&output=embed&saddr=' + q(puntos[0]) + '&daddr=' + puntos.slice(1).map(q).join('+to:');
+}
+function mapaGoogle(v, puntos) {
+  const osm = S.mapaOSM && v.ruta;
+  return `<div class="mapa-cab"><span class="sub">${osm ? 'Mapa abierto (OpenStreetMap)' : 'Mapa de Google Maps · puedes moverlo y hacer zoom'}</span>
+    ${v.ruta ? `<button class="btn borde peq" data-act="mapaAlterno">${osm ? '🗺️ Volver a Google Maps' : 'Ver mapa alternativo'}</button>` : ''}</div>
+    ${osm ? '<div id="mapa"></div>' : `<iframe class="mapa-google" src="${esc(urlMapaGoogle(puntos))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen title="Ruta en Google Maps"></iframe>`}`;
+}
+ACT.mapaAlterno = () => { S.mapaOSM = !S.mapaOSM; render(); };
+function pintarMapa(v) {
+  const el = $('#mapa'); if (!el || !v.ruta || !window.L) return;
+  try {
+    S.map = L.map(el, { scrollWheelZoom: true });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', subdomains: 'abcd', maxZoom: 19 }).addTo(S.map);
+    const linea = L.polyline(v.ruta.geo.map(([lo, la]) => [la, lo]), { color: '#F54E24', weight: 5, opacity: .9 }).addTo(S.map);
+    (v.ruta.puntos || []).forEach((p, i) => L.circleMarker([p.lat, p.lon], { radius: 8, color: '#fff', weight: 2, fillColor: i === 0 ? '#FF9900' : '#F54E24', fillOpacity: 1 }).addTo(S.map).bindTooltip((i + 1) + '. ' + p.etiqueta));
+    S.map.fitBounds(linea.getBounds(), { padding: [30, 30] });
+  } catch (e) { el.innerHTML = '<p class="sub" style="padding:20px">No se pudo cargar el mapa.</p>'; }
+}
+
+// --------- Buscadores
+const CAT_DE_TAB = { alojamiento: 'alojamiento', trenes: 'tren', vuelos: 'vuelo', coche: 'coche', actividades: 'actividad' };
+const TXT_TAB = {
+  alojamiento: 'Se abren los buscadores con tus fechas, personas y habitaciones. Reserva dentro de la app y pulsa “➕ Guardar en mi viaje” en la barra del navegador para añadir el precio al presupuesto.',
+  trenes: 'Renfe, Iryo y Ouigo no permiten enlazar una búsqueda ya rellenada: usa “Copiar datos” y pégalos. En Trainline/Omio puedes filtrar trenes directos; los asientos juntos se eligen en el plano del tren al comprar.',
+  vuelos: 'Busca la tarifa más económica: Google Flights y Skyscanner muestran calendario de precios. Los asientos juntos suelen pagarse aparte en las low cost: añádelo como coste extra.',
+  coche: 'Compara el precio total con tasas y seguros. Revisa franquicia, política de combustible (lleno/lleno) y kilometraje.',
+  actividades: 'Museos, eventos, visitas guiadas, parques temáticos y espectáculos. Muchas permiten cancelación gratuita hasta 24 h antes.'
+};
+function tBusqueda(tab) {
+  const v = viaje(); const cat = CAT_DE_TAB[tab];
+  const dests = (v.destinos || []).filter(Boolean);
+  const dest = dests[S.destSel] || dests[0] || '';
+  const vp = tab === 'alojamiento' ? Calc.vParada(v, S.destSel || 0) : v;
+  const provs = Proveedores[tab](vp, dests.length > 1 ? dest : undefined);
+  const datos = `${v.origen || ''} → ${dest} · ida ${Calc.fecha(v.ida)}${v.vuelta ? ' · vuelta ' + Calc.fecha(v.vuelta) : ''} · ${v.personas} personas`;
+  const pars = Calc.paradas(v);
+  const sel = dests.length > 1 ? `<div class="chips" style="margin-bottom:12px">${dests.map((d, i) => `<label class="chip ${i === (S.destSel || 0) ? 'on' : ''}" data-act="destSel" data-i="${i}">📍 ${esc(d)}${tab === 'alojamiento' && pars[i] ? ' · ' + (pars[i].noches ? pars[i].noches + ' noche' + (pars[i].noches > 1 ? 's' : '') : 'sin pernoctar') : ''}</label>`).join('')}</div>` : '';
+  const pAct = pars[S.destSel || 0];
+  const bannerParada = tab === 'alojamiento' && dests.length > 1 && pAct ? `<div class="panel" style="border-color:var(--ambar)"><h3 style="margin-top:0">🛏️ Alojamiento por paradas</h3><div class="chips" style="margin-bottom:8px">${pars.map((p, i) => `<label class="chip ${i === (S.destSel || 0) ? 'on' : ''}" data-act="destSel" data-i="${i}">${i + 1}. ${esc(p.destino)} · ${p.noches ? p.noches + ' noche' + (p.noches > 1 ? 's' : '') + (p.ida ? ' (' + Calc.fecha(p.ida) + ' → ' + Calc.fecha(p.vuelta) + ')' : '') : 'sin pernoctar'}${(v.items || []).some(x => x.cat === 'alojamiento' && x.parada === i && x.estado !== 'opcion') ? ' ✅' : ''}</label>`).join('')}</div>
+    <div class="sub">${pAct.noches ? `Ahora buscas para <b>${esc(pAct.destino)}</b>: ${pAct.noches} noche${pAct.noches > 1 ? 's' : ''}${pAct.ida ? ', del ' + Calc.fecha(pAct.ida) + ' al ' + Calc.fecha(pAct.vuelta) : ''}. Los precios son de esas noches. Cuando elijas este, pasa a la siguiente parada.` : `En <b>${esc(pAct.destino)}</b> no pernoctas: no hace falta alojamiento. Elige otra parada.`}${pars.reduce((s, p) => s + p.noches, 0) < Calc.noches(v) ? `<div class="aviso" style="margin-top:8px">Las paradas suman ${pars.reduce((s, p) => s + p.noches, 0)} de ${Calc.noches(v)} noches. Ajusta las noches en “Editar cuestionario”.</div>` : ''}</div></div>` : '';
+  const items = (v.items || []).filter(i => i.cat === cat);
+  const auto = (tab === 'vuelos' ? panelAeropuertos(v) : '') + (['alojamiento', 'vuelos', 'actividades', 'coche'].includes(tab) && !(tab === 'alojamiento' && dests.length > 1 && pAct && !pAct.noches) ? panelAuto(tab) : '');
+  return kpis(v) + bannerParada + auto + `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h3 style="margin-top:0">${auto ? 'O búscalo tú en las webs' : 'Buscar ' + esc(Calc.CATS[cat].replace(/^\S+\s/, '').toLowerCase())}</h3><div class="sub">${TXT_TAB[tab]}</div></div>
+    <button class="btn sec peq" data-act="copiar" data-texto="${esc(datos)}">📋 Copiar datos</button></div>
+    <div style="margin-top:14px">${sel}<div class="proveedores">${provs.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta ${/cup|barat|chollo/i.test(p.etiqueta) ? 'ambar' : 'naranja'}">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div>
+      <div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">🔍 Buscar</button><button class="btn sec peq" data-act="externo" data-url="${esc(p.url)}" title="Abrir en tu navegador">↗</button></div></div>`).join('')}</div></div></div>
+    <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Mis opciones de ${esc(Calc.CATS[cat].replace(/^\S+\s/, '').toLowerCase())} (${items.length})</h3>
+    <button class="btn" data-act="nuevoItem" data-cat="${cat}">➕ Añadir opción</button></div>
+    ${items.length ? tablaItems(v, items) : '<p class="sub">Cuando encuentres algo interesante, guárdalo aquí con su precio para compararlo y sumarlo al presupuesto.</p>'}</div>`;
+}
+ACT.destSel = el => { S.destSel = +el.dataset.i; render(); };
+
+function tablaItems(v, items) {
+  const min = Math.min(...items.map(i => Calc.itemTotal(i, v)));
+  return `<table class="tabla" style="margin-top:12px"><thead><tr><th>Concepto</th><th>Proveedor</th><th>Estado</th><th class="num">Precio</th><th class="num">Importe</th><th></th></tr></thead><tbody>
+    ${items.map(i => { const t = Calc.itemTotal(i, v); return `<tr><td><b>${esc(i.concepto)}</b>${t === min && items.length > 1 ? ' <span class="etiqueta ambar">Más barato</span>' : ''}${i.fecha ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}${i.telefono || i.direccion ? `<div class="sub" style="font-size:12px">${i.telefono ? '📞 ' + esc(i.telefono) : ''} ${i.direccion ? '📍 ' + esc(i.direccion) : ''}</div>` : ''}${i.notas ? `<div class="sub" style="font-size:12px">${esc(i.notas)}</div>` : ''}</td>
+      <td>${esc(i.proveedor || '')}${i.url ? ` <a href="#" data-act="abrir" data-url="${esc(i.url)}">ver</a>` : ''}</td>
+      <td><select data-estado="${i.id}" style="width:auto">${Object.entries(Calc.ESTADOS).map(([k, l]) => `<option value="${k}" ${i.estado === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td class="num">${Calc.eur(+i.precio)}<div class="sub" style="font-size:11px">${Calc.MODOS[i.modo] || ''}</div></td><td class="num"><b>${Calc.eur(t)}</b></td>
+      <td class="num">${i.cat === 'alojamiento' && i.estado !== 'reservada' ? `<button class="btn peq" data-act="reservarAloj" data-id="${i.id}" title="Reservar alojamiento ahora">🛎️ Reservar</button> ` : ''}${i.cat === 'actividad' && i.estado !== 'reservada' ? `<button class="btn peq" data-act="reservarAct" data-id="${i.id}" title="Comprar entradas">🎟️ Entradas</button> ` : ''}<button class="btn sec peq" data-act="editItem" data-id="${i.id}">✏️</button> <button class="btn peligro peq" data-act="borrarItem" data-id="${i.id}">🗑</button></td></tr>`; }).join('')}</tbody></table>`;
+}
+document.addEventListener('change', async e => {
+  const s = e.target.closest('[data-estado]'); if (!s) return;
+  const v = viaje(), it = v.items.find(i => i.id === s.dataset.estado); it.estado = s.value; await guardar(); render();
+  if (it.cat === 'alojamiento' && it.estado !== 'opcion' && (v.excursiones || []).length) { await Plan.recalcularExcursiones(v); render(); }
+});
+
+// Monedas y cambio a euros (BCE vía Frankfurter; respaldo open.er-api.com). Caché de 12 horas.
+const MONEDAS = { EUR: 'Euro', USD: 'Dólar EE. UU.', GBP: 'Libra esterlina', JPY: 'Yen japonés', CHF: 'Franco suizo', CNY: 'Yuan chino', KRW: 'Won surcoreano', THB: 'Baht tailandés', MXN: 'Peso mexicano', CAD: 'Dólar canadiense', AUD: 'Dólar australiano', NZD: 'Dólar neozelandés', SEK: 'Corona sueca', NOK: 'Corona noruega', DKK: 'Corona danesa', ISK: 'Corona islandesa', PLN: 'Esloti polaco', CZK: 'Corona checa', HUF: 'Forinto húngaro', RON: 'Leu rumano', BGN: 'Lev búlgaro', TRY: 'Lira turca', MAD: 'Dírham marroquí', EGP: 'Libra egipcia', AED: 'Dírham de EAU', INR: 'Rupia india', IDR: 'Rupia indonesia', VND: 'Dong vietnamita', SGD: 'Dólar de Singapur', HKD: 'Dólar de Hong Kong', BRL: 'Real brasileño', ARS: 'Peso argentino', CLP: 'Peso chileno', COP: 'Peso colombiano', PEN: 'Sol peruano', ZAR: 'Rand sudafricano' };
+async function tasaEUR(mon) {
+  if (mon === 'EUR') return 1;
+  const c = DB.cache.fx;
+  if (!c || !c.rates || Date.now() - c.ts > 12 * 3600 * 1000 || !c.rates[mon]) {
+    let rates = null, fecha = '';
+    try { const j = await bridge.getJson('https://api.frankfurter.app/latest?from=EUR'); rates = j.rates; fecha = j.date; } catch { /* respaldo */ }
+    if (!rates || !rates[mon]) { try { const j = await bridge.getJson('https://open.er-api.com/v6/latest/EUR'); if (j.rates) { rates = Object.assign({}, j.rates, rates || {}); fecha = fecha || (j.time_last_update_utc || '').slice(5, 16); } } catch { /* sin cambio */ } }
+    if (!rates) throw new Error('sin conexión con el servicio de cambio');
+    DB.cache.fx = { rates, fecha, ts: Date.now() }; await guardar();
+  }
+  const r = DB.cache.fx.rates[mon]; if (!r) throw new Error('moneda no disponible');
+  return 1 / r;
+}
+function formItem(it, titulo) {
+  const m = modal(`<h2>${titulo}</h2><form class="form" id="fItem">
+    <div class="campo"><label class="titulo">Categoría</label><select name="cat">${Object.entries(Calc.CATS).map(([k, l]) => `<option value="${k}" ${it.cat === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="campo"><label class="titulo">Estado</label><select name="estado">${Object.entries(Calc.ESTADOS).map(([k, l]) => `<option value="${k}" ${it.estado === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="campo completo"><label class="titulo">Concepto</label><input type="text" name="concepto" value="${esc(it.concepto)}" placeholder="Ej.: Hotel Las Rocas, hab. doble con desayuno"></div>
+    <div class="campo"><label class="titulo">Proveedor / web</label><input type="text" name="proveedor" value="${esc(it.proveedor)}" placeholder="Booking, Renfe, web oficial…"></div>
+    <div class="campo"><label class="titulo">Enlace</label><input type="url" name="url" value="${esc(it.url)}" placeholder="https://…"></div>
+    <div class="campo"><label class="titulo">Teléfono de contacto</label><input type="text" name="telefono" value="${esc(it.telefono || '')}" placeholder="+34 …"></div>
+    <div class="campo"><label class="titulo">Dirección</label><input type="text" name="direccion" value="${esc(it.direccion || '')}" placeholder="Calle, número, localidad"></div>
+    <div class="campo"><label class="titulo">Precio</label><div class="fila" style="gap:6px"><input type="number" name="precioOrig" step="0.01" min="0" value="${it.moneda && it.moneda !== 'EUR' ? (it.precioOrig ?? '') : (it.precio ?? '')}" style="flex:2"><select name="moneda" style="flex:1">${Object.entries(MONEDAS).map(([k, l]) => `<option value="${k}" ${(it.moneda || 'EUR') === k ? 'selected' : ''}>${k} · ${l}</option>`).join('')}</select></div><div class="ayuda" id="cambioTxt">${it.moneda && it.moneda !== 'EUR' ? '≈ ' + Calc.eur(+it.precio) + ' (1 ' + it.moneda + ' = ' + (+it.tasa || 0).toFixed(4) + ' €)' : 'En euros. Si eliges otra moneda, la app lo pasa a euros con el cambio del día.'}</div></div>
+    <div class="campo"><label class="titulo">El precio es…</label><select name="modo">${Object.entries(Calc.MODOS).map(([k, l]) => `<option value="${k}" ${it.modo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="campo"><label class="titulo">Fecha (opcional)</label><input type="date" name="fecha" value="${it.fecha || ''}"></div>
+    <div class="campo"><label class="titulo">Hora (salida-llegada)</label><input type="text" name="hora" value="${esc(it.hora || '')}" placeholder="08:30 – 11:05, directo"></div>
+    <div class="campo completo"><label class="titulo">Notas</label><textarea name="notas" placeholder="Cancelación gratis, asientos juntos, seguro incluido, código de cupón…">${esc(it.notas || '')}</textarea></div>
+  </form><div class="acciones" style="justify-content:flex-end;margin-top:16px"><button class="btn sec" data-r="0">Cancelar</button><button class="btn" data-r="1">💾 Guardar</button></div>`);
+  m.querySelector('[data-r="0"]').onclick = () => m.remove();
+  const fI = m.querySelector('#fItem'), ct = m.querySelector('#cambioTxt');
+  const verCambio = async () => {
+    const mon = fI.moneda.value, val = +fI.precioOrig.value;
+    if (mon === 'EUR') { ct.textContent = 'En euros.'; return; }
+    ct.innerHTML = '<span class="cargando"></span> Consultando el cambio…';
+    try { const t = await tasaEUR(mon); ct.textContent = (val ? val.toLocaleString('es-ES') + ' ' + mon + ' ≈ ' + Calc.eur(val * t) : '') + ' (1 ' + mon + ' = ' + t.toFixed(4) + ' €, cambio del ' + (DB.cache.fx.fecha || 'día') + ')'; }
+    catch (e) { ct.textContent = '⚠️ No se pudo obtener el cambio: ' + errMsg(e); }
+  };
+  fI.moneda.onchange = verCambio; fI.precioOrig.oninput = () => { if (fI.moneda.value !== 'EUR') verCambio(); };
+  m.querySelector('[data-r="1"]').onclick = async () => {
+    const f = m.querySelector('#fItem'); const d = Object.fromEntries(new FormData(f));
+    if (!d.concepto.trim()) return toast('⚠️ Escribe un concepto');
+    if (d.precioOrig === '' || +d.precioOrig < 0) return toast('⚠️ Indica el precio');
+    if (d.moneda && d.moneda !== 'EUR') {
+      let t; try { t = await tasaEUR(d.moneda); } catch (e) { return toast('⚠️ No se pudo obtener el cambio de ' + d.moneda + ': ' + errMsg(e)); }
+      d.precio = Math.round(+d.precioOrig * t * 100) / 100; d.tasa = t; d.precioOrig = +d.precioOrig;
+      const nota = `Precio original: ${(+d.precioOrig).toLocaleString('es-ES')} ${d.moneda} (1 ${d.moneda} = ${t.toFixed(4)} €)`;
+      d.notas = [String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(), nota].filter(Boolean).join(' · ');
+    } else { d.precio = +d.precioOrig; d.moneda = 'EUR'; delete d.precioOrig; delete it.precioOrig; delete it.tasa; d.notas = String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(); }
+    Object.assign(it, d, { precio: +d.precio });
+    const v = viaje(); v.items = v.items || [];
+    if (!v.items.includes(it)) v.items.push(it);
+    await guardar(); m.remove(); render(); toast('✅ Opción guardada');
+  };
+}
+ACT.nuevoItem = el => formItem({ id: uid(), cat: el.dataset.cat || 'otros', estado: 'opcion', modo: el.dataset.cat === 'alojamiento' ? 'noche' : el.dataset.cat === 'tren' || el.dataset.cat === 'vuelo' || el.dataset.cat === 'actividad' ? 'persona' : 'total', concepto: '', proveedor: '', url: '' }, 'Añadir opción');
+ACT.editItem = el => formItem(viaje().items.find(i => i.id === el.dataset.id), 'Editar opción');
+ACT.borrarItem = async el => { if (!(await confirmar('¿Borrar esta opción?'))) return; const v = viaje(); v.items = v.items.filter(i => i.id !== el.dataset.id); await guardar(); render(); };
+
+// Página de resultados: elegir uno concreto
+bridge.onPickLinks(lista => {
+  if (!viaje()) return toast('Abre primero un viaje para guardar el enlace en él.');
+  const m = modal(`<h2>¿Qué resultado quieres guardar?</h2><p class="sub">Elige la opción concreta de la búsqueda (también puedes hacer clic derecho sobre un enlace en el navegador).</p>
+    <div>${lista.map((l, i) => `<div class="prov" style="margin-bottom:8px;cursor:pointer" data-i="${i}"><div class="nombre">${esc(l.title)}</div><div class="nota">${esc(l.snippet)}</div><div class="sub" style="font-size:11px">${esc(l.url.slice(0, 90))}</div></div>`).join('')}</div>
+    <div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cancelar</button></div>`);
+  m.querySelector('[data-r]').onclick = () => m.remove();
+  m.querySelectorAll('[data-i]').forEach(el => el.onclick = () => { m.remove(); guardarEnlace(lista[+el.dataset.i]); });
+});
+// Enlace guardado desde el navegador interno
+bridge.onSaveLink(d => guardarEnlace(d));
+function guardarEnlace(d) {
+  const v = viaje();
+  if (!v) return toast('Abre primero un viaje para guardar el enlace en él.');
+  let host = ''; try { host = new URL(d.url).hostname.replace(/^www\./, ''); } catch { /* sin host */ }
+  const cat = CAT_DE_TAB[S.tab] || (/booking|airbnb|hotel|rural|camping/.test(host) ? 'alojamiento' : /renfe|iryo|ouigo|trainline|omio/.test(host) ? 'tren' : /flight|vuelo|skyscanner|ryanair|vueling|iberia|kayak|momondo/.test(host) ? 'vuelo' : /car|coche/.test(host) ? 'coche' : /getyourguide|civitatis|tiqets|ticket/.test(host) ? 'actividad' : 'otros');
+  formItem({ id: uid(), cat, estado: 'opcion', modo: cat === 'alojamiento' ? 'total' : 'persona', concepto: (d.title || '').replace(/\s*[-|·–]\s*(Google|Booking\.com|Tripadvisor).*$/i, '').slice(0, 120), proveedor: host, url: d.url }, 'Guardar en “' + esc(v.nombre) + '”');
+}
+
+// --------- Presupuesto
+function tPresupuesto(v, enResumen) {
+  const items = v.items || [];
+  return (enResumen ? '' : kpis(v)) + `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🧾 Gestionar opciones y gastos (${items.length})</h3><button class="btn" data-act="nuevoItem" data-cat="otros">➕ Añadir gasto</button></div>
+    ${items.length ? Object.keys(Calc.CATS).filter(c => items.some(i => i.cat === c)).map(c => `<h3>${Calc.CATS[c]}</h3>` + tablaItems(v, items.filter(i => i.cat === c))).join('') : '<p class="sub">Aún no hay gastos. Puedes añadir también comidas, seguro de viaje u otros extras.</p>'}
+    <div class="info" style="margin-top:14px">💡 Marca como <b>Elegida</b> o <b>Reservada</b> la opción que prefieras de cada categoría. Si no eliges ninguna, el presupuesto usa la más barata. El combustible y los peajes se suman automáticamente.</div></div>`;
+}
+
+// --------- Informes
+function tInformes() {
+  const tipos = [
+    ['resumen', '📄 Informe resumido', 'Total del viaje, por persona y por noche, con los importes por categoría.'],
+    ['detallado', '📊 Informe detallado', 'Desglose completo: cada opción, ruta, combustible, porcentajes y reparto.'],
+    ['agente', '🤝 Informe para agente de viajes', 'Documento completo con datos, preferencias, opciones y enlaces para que una agencia organice el viaje.']
+  ];
+  return `<div class="tarjetas">${tipos.map(([k, t, d]) => `<div class="tarjeta"><div class="franja"></div><h3>${t}</h3><p class="meta">${d}</p>
+    <div class="acciones"><button class="btn sec peq" data-act="verInf" data-k="${k}">👁 Ver</button><button class="btn peq" data-act="pdfInf" data-k="${k}">PDF</button><button class="btn peq" data-act="docInf" data-k="${k}">Word</button><button class="btn sec peq" data-act="printInf" data-k="${k}">🖨 Imprimir</button></div></div>`).join('')}</div>
+    ${!aj().nombreContacto ? '<div class="info" style="margin-top:16px">💡 Añade tu nombre y teléfono en <a href="#" data-act="irAjustes">Ajustes</a> para que aparezcan en el informe para el agente de viajes.</div>' : ''}`;
+}
+const informe = k => Informes[k](viaje(), aj());
+const nombreArchivo = k => ({ resumen: 'Resumen', detallado: 'Informe detallado', agente: 'Solicitud agencia' }[k] + ' - ' + (viaje().nombre || 'viaje')).replace(/[\\/:*?"<>|]/g, '');
+ACT.verInf = el => {
+  const h = Informes.html(informe(el.dataset.k));
+  const m = modal(`<h2>Vista previa</h2><iframe sandbox="" style="width:100%;height:65vh;border:0;background:#fff;border-radius:6px"></iframe><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-act="pdfInf" data-k="${el.dataset.k}">PDF</button><button class="btn" data-act="docInf" data-k="${el.dataset.k}">Word</button></div>`);
+  m.querySelector('.modal').style.width = 'min(1000px,95vw)';
+  m.querySelector('iframe').srcdoc = h; m.querySelector('[data-r]').onclick = () => m.remove();
+};
+ACT.pdfInf = async el => { const r = await bridge.exportPdf(Informes.html(informe(el.dataset.k)), nombreArchivo(el.dataset.k)); if (r.ok) toast('📄 PDF guardado en ' + esc(r.filePath), 5000); };
+ACT.docInf = async el => { const r = await bridge.exportDocx(informe(el.dataset.k), nombreArchivo(el.dataset.k)); if (r.ok) toast('📝 Word guardado en ' + esc(r.filePath), 5000); };
+ACT.printInf = el => bridge.print(Informes.html(informe(el.dataset.k)));
+ACT.irAjustes = () => ir('ajustes');
+
+// --------- Equipaje
+function listaEquipaje(v) {
+  const l = ['DNI', 'Tarjeta sanitaria', 'Cargadores del móvil', 'Batería externa', 'Medicación habitual', 'Neceser', 'Ropa para ' + Math.max(1, Calc.noches(v)) + ' días', 'Pijama', 'Calzado cómodo', 'Reservas impresas o en el móvil'];
+  if (v.ambito === 'internacional') l.push('Pasaporte (comprobar validez)', 'Tarjeta Sanitaria Europea / seguro de viaje', 'Adaptador de enchufe', 'Revisar requisitos de entrada y visado');
+  if (Calc.usaCoche(v)) l.push('Carné de conducir', 'Documentación del coche / contrato de alquiler', 'Chalecos y baliza V16', 'Revisar presión de ruedas y niveles');
+  if (v.transporte === 'avion') l.push('Tarjetas de embarque', 'Líquidos en bolsa (≤100 ml)', 'Comprobar medidas de equipaje de mano');
+  if ((v.servicios || []).includes('piscina') || (v.servicios || []).includes('spa')) l.push('Bañador', 'Chanclas', 'Gorro de baño (para spa)');
+  if ((v.servicios || []).includes('chimenea') || Calc.tiposAloj(v).some(t => t === 'rural' || t === 'cabanas')) l.push('Ropa de abrigo', 'Linterna', 'Juegos de mesa');
+  if (Calc.tiposAloj(v).includes('camping')) l.push('Saco de dormir', 'Esterilla', 'Linterna frontal', 'Repelente de insectos');
+  return l;
+}
+function tEquipaje(v) {
+  const marcados = v.equipaje || {};
+  const extra = v.equipajeExtra || [];
+  const l = listaEquipaje(v).concat(extra);
+  const hechos = l.filter(x => marcados[x]).length;
+  return `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Lista de equipaje y documentación (${hechos}/${l.length})</h3>
+    <div class="fila" style="max-width:380px"><input type="text" id="nuevoEq" placeholder="Añadir otro elemento…"><button class="btn peq" style="flex:0" data-act="addEq">➕</button></div></div>
+    <div class="check-lista" style="columns:2;margin-top:12px">${l.map(x => `<label><input type="checkbox" data-eq="${esc(x)}" ${marcados[x] ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div>
+    <p class="sub">Generada según el tipo de viaje, transporte y alojamiento.</p></div>`;
+}
+document.addEventListener('change', async e => {
+  const c = e.target.closest('[data-eq]'); if (!c) return;
+  const v = viaje(); v.equipaje = v.equipaje || {}; v.equipaje[c.dataset.eq] = c.checked; await guardar();
+});
+ACT.addEq = async () => { const t = $('#nuevoEq').value.trim(); if (!t) return; const v = viaje(); v.equipajeExtra = (v.equipajeExtra || []).concat(t); await guardar(); render(); };
+
+function montarViaje() {
+  const v = viaje(); if (!v) return;
+  if (S.tab === 'resumen') cargarTiempo(v);
+  if (S.tab === 'ruta') setTimeout(() => pintarMapa(v), 30);
+}
+
+// ------------------------------------------------------------------ Chollos
+function vChollos() {
+  const provs = Proveedores.chollos(DB.viajes[0]);
+  return `<div class="cabecera"><div><h1>Chollos e ideas</h1><div class="sub">¿No sabes a dónde ir? Ofertas recientes, errores de tarifa y buscadores sin destino fijo.</div></div>
+    <button class="btn sec" data-act="recargarChollos">⟳ Actualizar</button></div>
+    <h2>Buscar destino por precio</h2><div class="proveedores">${provs.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta naranja">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">Abrir</button></div></div>`).join('')}</div>
+    <h2>Viajes temáticos</h2><p class="sub">Elige una temática y un destino recomendado para empezar un viaje con búsquedas a medida.</p>
+    ${Object.entries(Temas.TEMAS).map(([k, t]) => `<div style="margin-bottom:10px"><b>${t.emoji} ${esc(t.nombre)}</b><div class="chips" style="margin-top:6px">${t.destinos.map(d => `<span class="chip" data-act="temaNuevo" data-k="${k}" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div></div>`).join('')}
+    <h2>Ofertas recientes</h2><div id="listaChollos"><span class="cargando"></span> Buscando chollos…</div>`;
+}
+async function cargarChollos(force) {
+  const el = $('#listaChollos'); if (!el) return;
+  if (!S.chollos || force) S.chollos = await bridge.deals(aj().feeds).catch(e => ({ items: [], errores: [e.message] }));
+  const { items, errores } = S.chollos;
+  el.innerHTML = (errores.length ? `<div class="aviso">No se pudieron leer algunas fuentes: ${esc(errores.join(' · '))}</div>` : '') +
+    (items.length ? `<div class="tarjetas">${items.slice(0, 40).map(c => `<div class="tarjeta chollo clic" data-act="abrir" data-url="${esc(c.enlace)}" data-titulo="Chollo">
+      ${c.imagen ? `<img src="${esc(c.imagen)}" alt="" loading="lazy">` : ''}<h3 style="font-size:15px">${esc(c.titulo)}</h3>
+      ${c.precio ? `<div class="precio">${esc(c.precio)}</div>` : ''}<div class="meta">${esc(c.resumen)}</div>
+      <div class="fuente">${esc(c.fuente)} · ${c.fecha ? new Date(c.fecha).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div>
+      <div class="acciones" style="margin-top:8px"><button class="btn peq" data-act="cholloViaje" data-i="${items.indexOf(c)}">➕ Crear viaje con este chollo</button></div></div>`).join('')}</div>` : '<p class="sub">No hay ofertas que mostrar ahora mismo.</p>');
+}
+ACT.recargarChollos = () => { $('#listaChollos').innerHTML = '<span class="cargando"></span> Buscando chollos…'; cargarChollos(true); };
+ACT.cholloViaje = (el, e) => {
+  e.stopPropagation();
+  const c = S.chollos.items[+el.dataset.i];
+  nuevoViaje(); S.borrador.nombre = c.titulo.slice(0, 80); S.borrador.notas = 'Chollo: ' + c.titulo + '\n' + c.enlace; render();
+};
+
+// ------------------------------------------------------------------ Ajustes
+function vAjustes() {
+  const a = aj();
+  return `<div class="cabecera"><div><h1>Ajustes</h1><div class="sub">Preferencias por defecto y datos para los informes.</div></div></div>
+    <div class="panel"><h3>Tu vehículo</h3><form class="form" id="fAj">
+      <div class="campo"><label class="titulo">Consumo medio (l/100 km)</label><input type="number" step="0.1" name="consumo" value="${a.consumo}"></div>
+      <div class="campo"><label class="titulo">Precio aproximado del combustible (€/litro)</label><input type="number" step="0.001" name="precioComb" value="${a.precioComb}"><div class="ayuda">Se usa por defecto en cada viaje. En la pestaña Ruta puedes cambiarlo o consultar el precio real del día.</div></div>
+      <div class="campo"><label class="titulo">Combustible</label><select name="combustible">${Object.entries(Calc.COMB).map(([k, l]) => `<option value="${k}" ${a.combustible === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Ciudad de salida habitual</label><input type="text" name="origenHabitual" value="${esc(a.origenHabitual || '')}"></div><div></div>
+      <div class="campo completo"><h3>🌐 Navegador</h3><label class="chip"><input type="checkbox" name="navExterno" ${a.navExterno ? 'checked' : ''}>Abrir los buscadores y webs de reserva en mi navegador habitual (Chrome, Edge…) en lugar del navegador de la app</label><div class="ayuda">Útil si alguna web no funciona bien dentro de la app. En el navegador de la app también tienes el menú “🌐 Abrir en mi navegador”.</div></div>
+      <div class="campo completo"><h3>🤖 Búsqueda automática (“Búscalo por mí”)</h3><label class="titulo">Clave de SerpApi</label><input type="text" name="serpapiKey" value="${esc(a.serpapiKey || '')}" placeholder="Pega aquí tu clave (API key)">
+        <div class="ayuda">Permite que la app busque por ti hoteles, vuelos, actividades y restaurantes con precios reales (Google Hoteles, Google Flights y Google Maps). Plan gratuito: 250 búsquedas al mes. <a href="#" data-act="abrir" data-url="https://serpapi.com/users/sign_up" data-titulo="SerpApi">Crear cuenta gratis</a> · <a href="#" data-act="abrir" data-url="https://serpapi.com/manage-api-key" data-titulo="SerpApi">Ver mi clave</a></div></div>
+      <div class="campo"><label class="titulo">Precio medio desayuno / comida / cena (€ por persona)</label><div class="fila"><input type="number" step="0.5" name="precioDesayuno" value="${a.precioDesayuno ?? 6}"><input type="number" step="0.5" name="precioComida" value="${a.precioComida ?? 18}"><input type="number" step="0.5" name="precioCena" value="${a.precioCena ?? 22}"></div><div class="ayuda">Para estimar las comidas sin restaurante asignado.</div></div><div></div>
+      <div class="campo"><label class="titulo">Taxi: bajada de bandera (€)</label><input type="number" step="0.1" name="taxiBajada" value="${a.taxiBajada ?? 4}"></div>
+      <div class="campo"><label class="titulo">Taxi: precio por km (€)</label><input type="number" step="0.05" name="taxiKm" value="${a.taxiKm ?? 1.2}"><div class="ayuda">Para estimar traslados en taxi.</div></div>
+      <div class="campo completo"><h3>Datos de contacto (para el informe del agente)</h3></div>
+      <div class="campo"><label class="titulo">Nombre</label><input type="text" name="nombreContacto" value="${esc(a.nombreContacto)}"></div>
+      <div class="campo"><label class="titulo">Teléfono</label><input type="text" name="telefono" value="${esc(a.telefono)}"></div>
+      <div class="campo"><label class="titulo">Correo</label><input type="text" name="email" value="${esc(a.email)}"></div><div></div>
+      <div class="campo completo"><h3>Fuentes de chollos (RSS)</h3><textarea name="feeds" style="min-height:90px">${esc(a.feeds.map(f => f.nombre + ' | ' + f.url).join('\n'))}</textarea><div class="ayuda">Una por línea: Nombre | dirección del feed RSS.</div></div>
+    </form><div class="acciones" style="margin-top:14px"><button class="btn" data-act="guardarAj">💾 Guardar ajustes</button></div></div>
+    <div class="panel"><h3>Copia de seguridad</h3><p class="sub">Tus viajes se guardan solo en este PC. Haz copias para no perderlos o pasarlos a otro equipo.</p>
+    <div class="acciones"><button class="btn sec" data-act="exportarDatos">⬇ Exportar copia</button><button class="btn sec" data-act="importarDatos">⬆ Restaurar copia</button></div><p class="sub" id="rutaDatos" style="font-size:12px"></p></div>`;
+}
+ACT.guardarAj = async () => {
+  const d = Object.fromEntries(new FormData($('#fAj')));
+  d.navExterno = !!d.navExterno; d.consumo = +d.consumo || 8; d.precioComb = +String(d.precioComb || '').replace(',', '.') || 1.29; d.taxiBajada = +d.taxiBajada || 4; ['precioDesayuno', 'precioComida', 'precioCena'].forEach(k => { d[k] = +d[k] || 0; }); d.taxiKm = +d.taxiKm || 1.2; d.serpapiKey = (d.serpapiKey || '').trim();
+  d.feeds = d.feeds.split('\n').map(l => l.split('|').map(s => s.trim())).filter(p => p.length === 2 && /^https?:\/\//.test(p[1])).map(([nombre, url]) => ({ nombre, url }));
+  DB.ajustes = d; S.chollos = null; await guardar(); toast('💾 Ajustes guardados');
+};
+ACT.exportarDatos = async () => { if (await bridge.backupExport()) toast('Copia exportada'); };
+ACT.importarDatos = async () => { if (!(await confirmar('Restaurar una copia reemplazará todos tus viajes actuales.'))) return; try { const d = await bridge.backupImport(); if (d) { DB = d; toast('Copia restaurada'); ir('inicio'); } } catch (e) { toast('⚠️ ' + esc(e.message)); } };
+
+// ------------------------------------------------------------------ Ayuda
+function vAcerca() {
+  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 1.9</div></div></div>
+  <div class="panel"><ol style="line-height:1.9">
+    <li><b>Crea un viaje</b> y responde al cuestionario: fechas, personas, transporte, destinos, alojamiento, servicios y precios.</li>
+    <li><b>Busca</b> en cada pestaña (alojamiento, trenes, vuelos, alquiler, actividades). Los buscadores se abren con tus datos rellenados en el navegador interno, donde puedes reservar sin salir de la app.</li>
+    <li>Cuando encuentres algo, pulsa <b>“➕ Guardar en mi viaje”</b> en la barra superior del navegador y apunta el precio.</li>
+    <li>En <b>Ruta y gasolina</b> calcula kilómetros por tramo y el gasto con el precio medio real del día (datos oficiales del Ministerio).</li>
+    <li>Marca las opciones elegidas y genera los <b>informes</b> en PDF o Word: resumen, detallado y para agente de viajes.</li>
+    <li>¿Sin destino? Mira <b>Chollos e ideas</b>.</li></ol>
+  <div class="info">Los precios los muestran las propias webs de reserva y pueden cambiar en cualquier momento. La app no cobra nada ni guarda datos de pago: las reservas se hacen directamente en la web de cada proveedor.</div>
+  <p class="sub">Fuentes de datos: OpenStreetMap (Nominatim y OSRM) para rutas, Open-Meteo para el tiempo, Geoportal de Gasolineras del Ministerio para combustible, Google Maps para el mapa de la ruta, búsqueda de Google (SerpApi) para los cupones.</p></div>`;
+}
+
+// v1.7: la caché antigua de lugares podía tener ciudades de otro país (p. ej. Granada de Nicaragua);
+// se descarta, se recalculan rutas hechas con ella y se ponen los valores de combustible por defecto (8 l/100 km, 1,29 €/l).
+function migrar17() {
+  if (DB.migrado17) return;
+  delete DB.cache.geo;
+  if (DB.ajustes.consumo === 6.5 || DB.ajustes.consumo == null) DB.ajustes.consumo = 8;
+  if (DB.ajustes.precioComb == null) DB.ajustes.precioComb = 1.29;
+  for (const v of DB.viajes) {
+    const c = (v.combustible = v.combustible || {});
+    if (c.consumo === 6.5 || !c.consumo) c.consumo = DB.ajustes.consumo;
+    if (!c.precio || c._auto) { c.precio = DB.ajustes.precioComb; c.fuente = 'Precio aproximado por defecto (Ajustes)'; delete c._auto; }
+    if (v.aeropuertos) { delete v.aeropuertos; const ap = (window.AEROPUERTOS || []).find(x => x[0] === String(v.iataDestino || '').toUpperCase()); if (v.ambito !== 'internacional' && ap && ap[3] !== 'ES') v.iataDestino = ''; }
+    if (v.ambito !== 'internacional' && v.ruta && (v.ruta.puntos || []).some(p => !(p.lat >= 27.4 && p.lat <= 44.2 && p.lon >= -18.5 && p.lon <= 4.6))) v.ruta = null;
+  }
+  DB.migrado17 = true; guardar();
+}
+
+// ------------------------------------------------------------------ Arranque
+(async function init() {
+  DB = await bridge.load();
+  DB.viajes = DB.viajes || []; DB.ajustes = DB.ajustes || {}; DB.cache = DB.cache || {};
+  migrar17();
+  render();
+})();
