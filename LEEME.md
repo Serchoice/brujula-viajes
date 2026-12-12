@@ -1,8 +1,8 @@
-# Brújula Viajes 2.3 — app de escritorio para Windows 10/11
+# Brújula Viajes 2.4 — app de escritorio para Windows 10/11
 
 ## Instalar
-- **BrujulaViajes-Instalador-2.3.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
-- **BrujulaViajes-Portable-2.3.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
+- **BrujulaViajes-Instalador-2.4.0.exe**: doble clic → Siguiente → Instalar. Crea acceso directo en el escritorio y en el menú Inicio. No necesita permisos de administrador. Se desinstala desde *Configuración → Aplicaciones*.
+- **BrujulaViajes-Portable-2.4.0.exe**: no se instala; doble clic y funciona (útil para probar o llevar en un USB).
 
 Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la primera vez: pulsa **"Más información" → "Ejecutar de todas formas"**.
 
@@ -21,6 +21,11 @@ Como la app no está firmada digitalmente, Windows SmartScreen puede avisar la p
 ## Cómo instalar esta versión
 - **Instalador**: doble clic en **UNIR-E-INSTALAR.bat**. Une las 5 partes y abre el instalador, que actualiza la versión que ya tienes (tus viajes se conservan).
 - **Portátil**: doble clic en **UNIR-Y-ABRIR-PORTATIL.bat**.
+
+## Novedades 2.4
+- **Fotos de los alojamientos sin clave de SerpApi**: los resultados de OpenStreetMap no traen fotos, así que la app busca la foto de portada de la web de cada alojamiento (o la de Wikidata o Wikimedia Commons). Mientras la busca, y si no tiene, se ve un mapa con su ubicación en lugar del icono. Las fotos se guardan 30 días para no volver a buscarlas. Con la clave de SerpApi siguen saliendo las fotos de Google Hoteles.
+- **Booking siempre rellenado**: si Booking no reconoce el nombre exacto de un alojamiento, borraba el destino, las fechas y los niños. Ahora la app lo detecta y vuelve a buscar sola con un nombre simplificado y, si tampoco, con la localidad, siempre con tus fechas, adultos, niños y edades. Te avisa abajo cuando el alojamiento no está en Booking (por ejemplo, los Paradores).
+- Los tipos de OpenStreetMap salen en español (“Casa de huéspedes / pensión” en vez de “Guest_house”).
 
 ## Novedades 2.3
 - **Informe detallado como el itinerario de Tragacete**: en Informes, el “Informe detallado” se exporta ahora en PDF con el mismo diseño: portada con el título, las fechas y los viajeros; “Tu escapada de un vistazo” (fechas, alojamiento, viaje y presupuesto, el tiempo en una frase y la agenda de cada día); “El tiempo” con la previsión por franjas y qué significa para el plan; una página por día con su horario (trayectos, paradas, visitas, excursiones, comidas, hotel), amanecer y atardecer; “Dónde comer”; “Qué ver” con el plan B; y “Antes de salir” con equipaje, mini-retos para los niños, presupuesto, comprobaciones, teléfonos útiles y enlaces. Lleva pie con el título y el número de página. También en Word, Ver e Imprimir.

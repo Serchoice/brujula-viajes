@@ -85,6 +85,56 @@ function prepararSesionReservas() {
 // Webs que bloquean navegadores integrados (dan error): se abren en el navegador del sistema
 const EXTERNOS = /(^|\.)tripadvisor\.[a-z.]+$/i;
 const esExterno = u => { try { return EXTERNOS.test(new URL(u).hostname); } catch { return false; } };
+// Booking: si no reconoce el nombre del alojamiento, la búsqueda sale vacía y pierde fechas y viajeros.
+// Se prueban en orden: nombre + localidad, nombre simplificado + localidad y, por último, solo la localidad (siempre la reconoce).
+function bookingCandidatos(url) {
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)booking\.com$/.test(u.hostname) || !/searchresults/.test(u.pathname)) return [];
+    const ss = (u.searchParams.get('ss') || '').trim(); const i = ss.lastIndexOf(',');
+    if (i < 0) return [];
+    const nombre = ss.slice(0, i).trim(), loc = ss.slice(i + 1).trim(); const out = [];
+    const con = x => { const c = new URL(u.toString()); c.searchParams.set('ss', x); return c.toString(); };
+    const simple = nombre.replace(/\b(nacional|hotel|hostal|pensi[oó]n|apartamentos?|casa rural|casas rurales|restaurante|albergue|camping|y spa|& spa)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (simple && simple.toLowerCase() !== nombre.toLowerCase() && simple.length > 3) out.push(con(simple + ', ' + loc));
+    if (loc) out.push(con(loc));
+    return out;
+  } catch { return []; }
+}
+const bookingSeguro = url => { const c = bookingCandidatos(url); return c.length ? c[c.length - 1] : url; };
+function vigilarBooking(win, url) {
+  const pendientes = bookingCandidatos(url); if (!pendientes.length) return;
+  let comprobando = false, avisoEn = null;
+  let nombre = ''; try { nombre = new URL(url).searchParams.get('ss') || ''; } catch { /* nada */ }
+  const aviso = () => win.webContents.executeJavaScript(`(() => { if (document.getElementById('bv-aviso')) return; const d = document.createElement('div'); d.id = 'bv-aviso';
+    d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;background:#2b2f32;color:#fff;font:14px/1.4 Segoe UI,Arial,sans-serif;padding:12px 40px 12px 16px;border-radius:10px;border-left:5px solid #F54E24;box-shadow:0 4px 18px rgba(0,0,0,.35);max-width:680px';
+    d.textContent = ${JSON.stringify('Booking no encuentra «' + nombre.split(',')[0] + '» con ese nombre (puede que no esté en Booking: por ejemplo, los Paradores solo se reservan en su web). Te muestro todos los alojamientos de la zona con tus fechas y viajeros.')};
+    const x = document.createElement('span'); x.textContent = '✕'; x.style.cssText = 'position:absolute;right:12px;top:10px;cursor:pointer'; x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d); })()`).catch(() => {});
+  const comprobar = async () => {
+    if (comprobando || win.isDestroyed()) return; comprobando = true;
+    try {
+      let vacios = 0;
+      for (let n = 0; n < 10 && !win.isDestroyed(); n++) {
+        await new Promise(r => setTimeout(r, 1000));
+        const r = await win.webContents.executeJavaScript(`(() => { const t = document.body ? document.body.innerText : ''; const ss = document.querySelector('input[name="ss"]');
+          return { cero: /Hay 0 alojamientos|\\b0 alojamientos|no se ha encontrado ning[uú]n alojamiento|No hemos encontrado|0 properties found|No properties found/i.test(t), vacio: ss ? !ss.value.trim() : null, ok: /alojamientos? encontrados?|properties found/i.test(t) && !/Hay 0 alojamientos/i.test(t) }; })()`).catch(() => null);
+        if (!r) continue;
+        if (r.ok && !r.cero) return;
+        vacios = r.vacio === true ? vacios + 1 : 0;
+        if (r.cero || vacios >= 2) {
+          const sig = pendientes.shift(); if (!sig) return;
+          if (!pendientes.length) avisoEn = sig;
+          win.webContents.loadURL(sig); return;
+        }
+      }
+    } finally { comprobando = false; }
+  };
+  win.webContents.on('did-finish-load', () => {
+    const actual = win.webContents.getURL();
+    if (avisoEn && actual.split('?')[0] === avisoEn.split('?')[0] && new URL(actual).searchParams.get('ss') === new URL(avisoEn).searchParams.get('ss')) { avisoEn = null; setTimeout(aviso, 1500); }
+    else if (/booking\.com\/searchresults/.test(actual) && pendientes.length) comprobar();
+  });
+}
 function openBrowser(url, title) {
   if (esExterno(url)) { shell.openExternal(url); return; }
   const win = new BrowserWindow({
@@ -124,6 +174,7 @@ function openBrowser(url, title) {
   win.webContents.setWindowOpenHandler(({ url: u }) => { if (esExterno(u)) shell.openExternal(u); else win.loadURL(u); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, u) => { if (esExterno(u)) { e.preventDefault(); shell.openExternal(u); } });
   win.webContents.on('will-redirect', (e, u) => { if (esExterno(u)) { e.preventDefault(); shell.openExternal(u); } });
+  vigilarBooking(win, url);
   win.loadURL(url);
   return true;
 }
@@ -209,6 +260,29 @@ async function serpSearch(params) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return j;
   } finally { clearTimeout(t); }
+}
+
+// Foto de un alojamiento sin clave de SerpApi: imagen de portada de su web (og:image), la de Wikidata o la de Wikimedia Commons
+async function fotoAloj({ web, wikidata, commons }) {
+  const filePath = f => 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(String(f).replace(/^File:/i, '').replace(/ /g, '_')) + '?width=500';
+  if (commons && /^File:/i.test(commons)) return filePath(commons);
+  if (wikidata && /^Q\d+$/.test(wikidata)) {
+    try { const j = await httpGet('https://www.wikidata.org/wiki/Special:EntityData/' + wikidata + '.json', { json: true, timeoutMs: 12000 }); const c = j.entities[wikidata].claims.P18; if (c && c[0]) return filePath(c[0].mainsnak.datavalue.value); } catch { /* sin foto en Wikidata */ }
+  }
+  if (web) {
+    try {
+      const base = /^https?:\/\//i.test(web) ? web : 'https://' + web;
+      const html = await httpGet(base, { timeoutMs: 12000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
+      const meta = n => (html.match(new RegExp('<meta[^>]+(?:property|name)=["\']' + n + '["\'][^>]+content=["\']([^"\']+)["\']', 'i')) || html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']' + n + '["\']', 'i')) || [])[1];
+      let img = meta('og:image') || meta('og:image:url') || meta('twitter:image') || meta('twitter:image:src') || (html.match(/<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i) || [])[1];
+      if (!img) { // primera imagen grande que no sea logo ni icono
+        const imgs = [...html.matchAll(/<img[^>]+(?:data-src|src)=["']([^"']+\.(?:jpe?g|webp|png)(?:\?[^"']*)?)["']/gi)].map(m => m[1]).filter(u => !/logo|icon|sprite|flag|bandera|avatar|pixel|blank|loader|banner-cookie|tripadvisor|booking|facebook|instagram/i.test(u));
+        img = imgs[0];
+      }
+      if (img) { const abs = new URL(img.replace(/&amp;/g, '&'), base).toString(); return abs.replace(/^http:/i, 'https:'); }
+    } catch { /* la web no responde */ }
+  }
+  return '';
 }
 
 // Texto de una página (blog, artículo o vídeo de YouTube) para preparar fichas de excursión
@@ -327,12 +401,13 @@ ipcMain.handle('data:load', () => loadData());
 ipcMain.handle('data:save', (_e, d) => saveData(d));
 ipcMain.handle('data:path', () => dataFile());
 ipcMain.handle('browser:open', (_e, url, title) => openBrowser(url, title));
-ipcMain.handle('external:open', (_e, url) => shell.openExternal(url));
+ipcMain.handle('external:open', (_e, url) => shell.openExternal(bookingSeguro(url)));
 ipcMain.handle('clipboard:write', (_e, t) => { clipboard.writeText(t); return true; });
 ipcMain.handle('http:json', (_e, url) => httpGet(url, { json: true }));
 ipcMain.handle('osm:overpass', (_e, q) => overpass(q));
 ipcMain.handle('serp:search', (_e, p) => serpSearch(p));
 ipcMain.handle('web:texto', (_e, u) => webTexto(u));
+ipcMain.handle('foto:aloj', (_e, q) => fotoAloj(q || {}));
 ipcMain.handle('fuel:prices', (_e, force) => { if (force) { const d = loadData(); if (d.cache) delete d.cache.fuel; saveData(d); } return fuelPrices(); });
 ipcMain.handle('deals:get', (_e, feeds) => deals(feeds));
 ipcMain.handle('export:pdf', (_e, html, nombre, opts) => exportPdf(html, nombre, opts));

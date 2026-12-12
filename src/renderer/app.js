@@ -778,7 +778,7 @@ ACT.importarDatos = async () => { if (!(await confirmar('Restaurar una copia ree
 
 // ------------------------------------------------------------------ Ayuda
 function vAcerca() {
-  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.3</div></div></div>
+  return `<div class="cabecera"><div><h1>Cómo funciona</h1><div class="sub">Brújula Viajes 2.4</div></div></div>
   <div class="panel"><ol style="line-height:1.9">
     <li><b>Crea un viaje</b> y responde al cuestionario: fechas, personas, transporte, destinos, alojamiento, servicios y precios.</li>
     <li><b>Busca</b> en cada pestaña (alojamiento, trenes, vuelos, alquiler, actividades). Los buscadores se abren con tus datos rellenados en el navegador interno, donde puedes reservar sin salir de la app.</li>

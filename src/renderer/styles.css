@@ -212,3 +212,8 @@ input[type=time]{background:var(--fondo);border:1px solid var(--borde);color:var
 .itin-ev{display:grid;grid-template-columns:92px 92px 120px 1fr auto auto;gap:6px;align-items:center;background:rgba(255,255,255,.04);border-radius:6px;padding:6px 8px;margin:6px 0}
 .itin-ev textarea{grid-column:1/-1}.itin-ev input,.itin-ev select{padding:5px 6px}
 .itin-par{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}.itin-par input[type=number]{width:70px}.itin-par input[type=text]{flex:1;min-width:120px}
+.aloj-mapa{position:relative;width:220px;height:220px;border-radius:8px;overflow:hidden;background:#dfe3e6}
+.aloj-foto img.aloj-tesela{position:absolute;width:256px;height:256px;max-width:none;border-radius:0;object-fit:fill}
+.aloj-pin{position:absolute;left:110px;top:110px;transform:translate(-50%,-92%);font-size:30px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
+.aloj-buscando{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:4px 8px;text-align:center}
+.aloj-sinfoto span{display:block;font-size:12px;color:var(--gris,#999)}.aloj-sinfoto{flex-direction:column}

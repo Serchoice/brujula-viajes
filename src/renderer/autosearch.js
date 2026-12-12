@@ -152,9 +152,45 @@ ACT.autoNombre = async el => {
 const NOTA_TXT = n => n >= 9 ? 'Fantástico' : n >= 8.5 ? 'Fabuloso' : n >= 8 ? 'Muy bien' : n >= 7 ? 'Bien' : n >= 6 ? 'Aceptable' : 'Puntuación';
 const TRAD = [[/entire (home|apartment|condo|villa|cabin|house)/i, m => ({ home: 'Casa entera', apartment: 'Apartamento entero', condo: 'Apartamento entero', villa: 'Villa entera', cabin: 'Cabaña entera', house: 'Casa entera' }[m[1].toLowerCase()])],
   [/sleeps (\d+)/i, m => 'Para ' + m[1] + ' personas'], [/(\d+) bedrooms?/i, m => m[1] + (m[1] === '1' ? ' dormitorio' : ' dormitorios')], [/(\d+) bathrooms?/i, m => m[1] + (m[1] === '1' ? ' baño' : ' baños')],
-  [/^(apartment|apartments|condo)$/i, () => 'Apartamento'], [/^(house|home|holiday home|vacation home|chalet)$/i, () => 'Casa'], [/^(cabin|cottage)$/i, () => 'Cabaña'], [/^hotel$/i, () => 'Hotel'], [/^(hostel)$/i, () => 'Albergue'], [/^(guest ?house|bed and breakfast|b&b)$/i, () => 'Casa de huéspedes'], [/^villa$/i, () => 'Villa'],
+  [/^(apartment|apartments|condo)$/i, () => 'Apartamento'], [/^(house|home|holiday home|vacation home|chalet)$/i, () => 'Casa'], [/^(cabin|cottage)$/i, () => 'Cabaña'], [/^hotel$/i, () => 'Hotel'], [/^(hostel)$/i, () => 'Albergue'], [/^guest_house$/i, () => 'Casa de huéspedes / pensión'], [/^motel$/i, () => 'Motel'], [/^chalet$/i, () => 'Casa o cabaña de alquiler'], [/^alpine_hut$|^wilderness_hut$/i, () => 'Refugio'], [/^camp_site$/i, () => 'Camping'], [/^caravan_site$/i, () => 'Área de autocaravanas'], [/^(guest ?house|bed and breakfast|b&b)$/i, () => 'Casa de huéspedes'], [/^villa$/i, () => 'Villa'],
   [/(\d+) beds?/i, m => m[1] + (m[1] === '1' ? ' cama' : ' camas')], [/(\d+) ?(sq ?ft|ft²)/i, m => Math.round(+m[1] * 0.0929) + ' m²'], [/private room/i, () => 'Habitación privada']];
 const trad = t => { for (const [re, f] of TRAD) { const m = String(t).match(re); if (m) return f(m); } return t; };
+// Sin foto (resultados de OpenStreetMap): mientras se busca la de su web, Wikidata o Commons, se ve un mapa de su ubicación
+function mapaFoto(i) {
+  if (i.lat == null || i.lon == null) return '<div class="aloj-sinfoto">🏨<span>Sin foto</span></div>';
+  const z = 16, n = 2 ** z, fx = (i.lon + 180) / 360 * n, r = i.lat * Math.PI / 180, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+  const tx = Math.floor(fx), ty = Math.floor(fy), ox = (fx - tx) * 256, oy = (fy - ty) * 256; let t = '';
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) t += `<img class="aloj-tesela" src="https://${'abcd'[(tx + dx + ty + dy) & 3]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${tx + dx}/${ty + dy}@2x.png" style="left:${Math.round(110 - ox + dx * 256)}px;top:${Math.round(110 - oy + dy * 256)}px" alt="">`;
+  return `<div class="aloj-mapa">${t}<span class="aloj-pin">📍</span><span class="aloj-buscando">Buscando foto…</span></div>`;
+}
+// Busca fotos en segundo plano (4 a la vez) y las guarda 30 días para no repetir
+const FOTO_COLA = new Set();
+async function cargarFotosAloj() {
+  const todos = Object.values(AUTO).flatMap(r => (r && r.items) || []);
+  document.querySelectorAll('.aloj-foto[data-buscar]').forEach(el => { const it = todos.find(x => x.id === el.dataset.buscar); if (it && it.sinFoto) { const b = el.querySelector('.aloj-buscando'); if (b) b.textContent = 'Sin foto: ubicación en el mapa'; el.removeAttribute('data-buscar'); } });
+  const pend = [...document.querySelectorAll('.aloj-foto[data-buscar]')].filter(el => !FOTO_COLA.has(el.dataset.buscar));
+  if (!pend.length) return;
+  DB.cache.fotos = DB.cache.fotos || {};
+  const poner = (id, url) => { document.querySelectorAll(`.aloj-foto[data-buscar="${CSS.escape(id)}"]`).forEach(el => {
+    if (!url) { const b = el.querySelector('.aloj-buscando'); if (b) b.textContent = 'Sin foto: ubicación en el mapa'; el.removeAttribute('data-buscar'); return; }
+    const im = new Image(); im.alt = ''; im.onload = () => { el.innerHTML = ''; el.appendChild(im); el.removeAttribute('data-buscar'); }; im.onerror = () => { const it = todos.find(x => x.id === id); if (it) { it.img = ''; it.sinFoto = true; } if (DB.cache.fotos) for (const k in DB.cache.fotos) if (DB.cache.fotos[k].img === url) DB.cache.fotos[k].img = ''; poner(id, ''); }; im.src = url; }); };
+  const tareas = pend.map(el => async () => {
+    const id = el.dataset.buscar; FOTO_COLA.add(id);
+    const it = todos.find(x => x.id === id); if (!it) return;
+    const clave = it.fotoWeb || it.url || it.wikidata || it.commons || it.nombre;
+    const c = DB.cache.fotos[clave];
+    if (c && Date.now() - c.ts < 30 * 864e5) { if (c.img) it.img = c.img; else it.sinFoto = true; return poner(id, c.img); }
+    if (!it.fotoWeb && !it.wikidata && !it.commons && !/^https?:/.test(it.url || '')) { it.sinFoto = true; return poner(id, ''); }
+    let img = ''; try { img = await bridge.fotoAloj({ web: it.fotoWeb || it.url, wikidata: it.wikidata, commons: it.commons }); } catch { img = ''; }
+    DB.cache.fotos[clave] = { img, ts: Date.now() }; if (img) it.img = img; else it.sinFoto = true;
+    poner(id, img);
+  });
+  const trabajador = async () => { while (tareas.length) await tareas.shift()(); };
+  await Promise.all([trabajador(), trabajador(), trabajador(), trabajador()]);
+  guardar();
+}
+new MutationObserver(() => { if (document.querySelector('.aloj-foto[data-buscar]')) cargarFotosAloj(); }).observe(document.getElementById('vista'), { childList: true, subtree: true });
+
 function tarjetaAloj(i, v) {
   const vp = Calc.vParada(v, S.destSel || 0), n = Math.max(1, Calc.noches(vp)), g = Calc.grupo(v);
   const nota = i.rating ? (i.proveedor === 'Tripadvisor' || i.rating <= 5 ? i.rating * 2 : i.rating) : 0;
@@ -167,7 +203,7 @@ function tarjetaAloj(i, v) {
   const acciones = i.aprobado ? '<span class="etiqueta verde">✓ Añadido a tu viaje</span>' + (i.itemId ? `<button class="btn peq" data-act="reservarAloj" data-id="${i.itemId}">🛎️ Reservar ahora</button>` : '')
     : `<button class="btn peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}">✅ Aprobar</button><button class="btn borde peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}" data-elegir="1">⭐ Elegir</button><button class="btn sec peq" data-act="autoDescartar" data-tab="alojamiento" data-id="${i.id}" title="Descartar">✕</button>`;
   return `<div class="aloj-card">
-    <div class="aloj-foto">${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy">` : '<div class="aloj-sinfoto">🏨</div>'}${i.fotos && i.fotos.length > 1 ? `<span class="aloj-nfotos">📷 ${i.fotos.length}</span>` : ''}</div>
+    <div class="aloj-foto"${i.img ? '' : ` data-buscar="${esc(i.id)}"`}>${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy" data-id="${esc(i.id)}">` : mapaFoto(i)}${i.fotos && i.fotos.length > 1 ? `<span class="aloj-nfotos">📷 ${i.fotos.length}</span>` : ''}</div>
     <div class="aloj-info">
       <div class="aloj-cab"><div><h3 class="aloj-nombre">${i.url ? `<a href="#" data-act="abrir" data-url="${esc(i.url)}" data-titulo="${esc(i.nombre)}">${esc(i.nombre)}</a>` : esc(i.nombre)} ${i.estrellas ? `<span class="aloj-estrellas" title="${i.estrellas} estrellas">${'★'.repeat(Math.min(5, i.estrellas))}</span>` : ''}</h3>
         ${i.dealTxt ? `<span class="aloj-oferta">${esc(i.dealTxt)}</span>` : ''}</div>
@@ -342,6 +378,7 @@ async function alojOSM(v, dest, tipos) {
   const els = await overpass(`nwr(around:${R},${c.lat},${c.lon})["tourism"~"^(${re}|guest_house|hostel)$"]["name"];out tags center 200;`);
   const items = els.map(e => { const t = e.tags, pt = ptoDe(e); const dir = [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
     return { id: uid(), cat: 'alojamiento', nombre: t.name, tipoTxt: t.tourism, localidad: t['addr:city'] || null, precio: null, modo: 'noche', lat: pt.lat, lon: pt.lon, dist: distKm(c, pt), telefono: (t.phone || t['contact:phone'] || '').split(';')[0], direccion: dir, url: t.website || t['contact:website'] || '',
+      fotoWeb: t.website || t['contact:website'] || t.url || '', wikidata: t.wikidata || '', commons: t.wikimedia_commons || '', img: /^https:\/\//.test(t.image || '') ? t.image : '', estrellas: +t.stars || 0,
       lineas: [t.stars ? '⭐'.repeat(Math.min(5, +t.stars || 0)) : '', 'A ' + distKm(c, pt).toFixed(1) + ' km del centro', (t.phone || t['contact:phone']) ? '📞 ' + (t.phone || t['contact:phone']) : '', dir ? '📍 ' + dir : ''], proveedor: 'OpenStreetMap' }; })
     .sort((a, b) => (b.telefono || b.url ? 1 : 0) - (a.telefono || a.url ? 1 : 0) || a.dist - b.dist);
   const r = { items: items.slice(0, 60), fuente: 'OpenStreetMap', nota: 'sin precios: añade una clave de SerpApi en Ajustes para ver precios', centro: c };
