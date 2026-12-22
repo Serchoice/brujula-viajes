@@ -286,6 +286,153 @@ async function fotoAloj({ web, wikidata, commons }) {
 }
 
 // Texto de una página (blog, artículo o vídeo de YouTube) para preparar fichas de excursión
+// ---------- Alojamientos desde Booking, Airbnb y Trivago ----------
+// No tienen API pública: se abre cada web en una ventana OCULTA de Chromium (la misma sesión y cabeceras de Chrome que el navegador interno),
+// se esperan los resultados y se leen de la página (renderer/extractores). TripAdvisor bloquea este tipo de acceso (error 403), por eso no se lee.
+const EXTRACT = require('./extractores');
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+async function ventanaOculta(url) {
+  prepararSesionReservas();
+  const win = new BrowserWindow({ show: false, width: 1400, height: 1100, webPreferences: { partition: 'persist:reservas', contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'browser-preload.js'), spellcheck: false } });
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.loadURL(url).catch(() => {}); // las redirecciones antibot pueden abortar la primera carga: seguimos
+  return win;
+}
+const jsEn = (win, code) => win.webContents.executeJavaScript(code, true).catch(() => null);
+async function hasta(win, cond, ms = 25000, paso = 500) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (win.isDestroyed()) return false; if (await jsEn(win, cond)) return true; await esperar(paso); } return false; }
+// Recoge resultados desplazando la página (las listas se cargan por trozos y algunas se vacían al bajar)
+async function recoger(win, extractor, { max = 60, vueltas = 14, mas = '' } = {}) {
+  const mapa = new Map(); let estable = 0;
+  for (let k = 0; k < vueltas && mapa.size < max; k++) {
+    const lst = await jsEn(win, extractor) || []; const antes = mapa.size;
+    for (const x of lst) if (x.url && !mapa.has(x.url)) mapa.set(x.url, x);
+    estable = mapa.size === antes ? estable + 1 : 0; if (estable >= 3) break;
+    if (mas) await jsEn(win, `(() => { const b = [...document.querySelectorAll('button')].find(b => /${mas}/i.test(b.innerText)); if (b) b.click(); })()`);
+    await jsEn(win, 'window.scrollBy(0, 1400)'); await esperar(900);
+  }
+  return [...mapa.values()];
+}
+const fechaCorta = f => String(f).replace(/-/g, '');
+async function webAirbnb(q) {
+  const slug = encodeURIComponent(q.destino.replace(/,\s*/g, '--').replace(/\s+/g, '-'));
+  const url = `https://www.airbnb.es/s/${slug}/homes?checkin=${q.ida}&checkout=${q.vuelta}&adults=${q.adultos}${q.ninos ? '&children=' + q.ninos : ''}&currency=EUR&price_filter_input_type=0`;
+  const win = await ventanaOculta(url);
+  try { if (!await hasta(win, `document.querySelectorAll('[itemprop="itemListElement"]').length > 0`)) return []; await esperar(1200); return await recoger(win, EXTRACT.AIRBNB, { max: 54 }); } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+async function webBooking(q) {
+  const url = `https://www.booking.com/searchresults.es.html?ss=${encodeURIComponent(q.destino)}&checkin=${q.ida}&checkout=${q.vuelta}&group_adults=${q.adultos}&group_children=${q.ninos || 0}${(q.edades || []).map(e => '&age=' + e).join('')}&no_rooms=${q.habitaciones || 1}&selected_currency=EUR&lang=es`;
+  const win = await ventanaOculta(url);
+  try {
+    if (!await hasta(win, `document.querySelectorAll('[data-testid="property-card"]').length > 0`)) return [];
+    await esperar(1000); const lst = await recoger(win, EXTRACT.BOOKING, { max: 75, mas: 'cargar m[aá]s resultados|load more' });
+    const qs = `?checkin=${q.ida}&checkout=${q.vuelta}&group_adults=${q.adultos}&group_children=${q.ninos || 0}${(q.edades || []).map(e => '&age=' + e).join('')}&no_rooms=${q.habitaciones || 1}`;
+    lst.forEach(x => { x.url = x.url.split('?')[0] + qs; }); return lst;
+  } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+const trivagoIds = {};
+async function webTrivago(q) {
+  const rc = `rc-${q.habitaciones || 1}-${q.adultos}${(q.edades || []).map(e => '-' + e).join('')}`, dr = `dr-${fechaCorta(q.ida)}-${fechaCorta(q.vuelta)}`;
+  let id = trivagoIds[q.destino.toLowerCase()];
+  if (!id) { // El identificador del destino se obtiene una vez, escribiendo el destino en el buscador de Trivago
+    const win = await ventanaOculta('https://www.trivago.es/es-ES/srl?search=200-0&q=' + encodeURIComponent(q.destino.split(',')[0]));
+    try {
+      if (!await hasta(win, `!!document.querySelector('[data-testid="search-form-input"]')`)) return [];
+      await jsEn(win, `(() => { const i = document.querySelector('[data-testid="search-form-input"]'); i.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(q.destino.split(',')[0])}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      if (!await hasta(win, `!!document.querySelector('#suggestion-option-0')`, 10000)) return [];
+      await jsEn(win, `document.querySelector('#suggestion-option-0').click()`); await esperar(1500);
+      await hasta(win, `/200-[1-9]\\d*/.test(location.href)`, 3000);
+      const dia = f => `document.querySelector('[data-testid="valid-calendar-day-${f}"]')`;
+      for (const f of /200-[1-9]\d*/.test(win.webContents.getURL()) ? [] : [q.ida, q.vuelta]) { if (await hasta(win, `!!${dia(f)}`, 5000)) { await jsEn(win, `${dia(f)}.click()`); await esperar(600); } }
+      await hasta(win, `/200-[1-9]\\d*/.test(location.href)`, 10000);
+      const m = /200-([1-9]\d*)/.exec(win.webContents.getURL()); if (!m) return []; id = trivagoIds[q.destino.toLowerCase()] = m[1];
+    } finally { if (!win.isDestroyed()) win.destroy(); }
+  }
+  const win = await ventanaOculta(`https://www.trivago.es/es-ES/srl?search=200-${id};${dr};${rc}`);
+  try { if (!await hasta(win, `document.querySelectorAll('[data-testid="accommodation-list-element"]').length > 0`, 30000)) return []; await esperar(1500); return await recoger(win, EXTRACT.TRIVAGO, { max: 90, vueltas: 20 }); } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+// q = { destino, ida, vuelta, adultos, ninos, edades, habitaciones, sitios }
+async function buscarAlojWeb(q) {
+  if (!q.destino || !q.ida || !q.vuelta) return [];
+  const SIT = { booking: webBooking, airbnb: webAirbnb, trivago: webTrivago };
+  return Promise.all((q.sitios || Object.keys(SIT)).filter(k => SIT[k]).map(async k => {
+    try { const items = await Promise.race([SIT[k](q), esperar(110000).then(() => { throw new Error('tardó demasiado'); })]); return { sitio: k, items: items || [] }; }
+    catch (e) { return { sitio: k, items: [], error: String(e && e.message || e) }; }
+  }));
+}
+
+// ---------- Búsqueda web gratuita (sin SerpApi): Bing y, si falla, DuckDuckGo. Devuelve { title, link, snippet } ----------
+async function buscarLibre(q, ultimoAnio) {
+  const dia = Math.floor(Date.now() / 86400000), out = [], vistos = new Set();
+  const add = (title, link, snippet) => { if (link && /^https?:/.test(link) && !vistos.has(link) && !/duckduckgo\.com\/y\.js|bing\.com\/aclick/.test(link)) { vistos.add(link); out.push({ title: (title || '').trim(), link, snippet: (snippet || '').replace(/\s+/g, ' ').trim() }); } };
+  const limpia = h => h.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  try {
+    const html = await httpGet('https://www.bing.com/search?count=20&setlang=es&cc=ES&q=' + encodeURIComponent(q) + (ultimoAnio ? '&filters=' + encodeURIComponent(`ex1:"ez5_${dia - 365}_${dia}"`) : ''), { timeoutMs: 15000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
+    for (const b of html.split(/<li class="b_algo/).slice(1)) {
+      const a = /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(b); if (!a) continue;
+      let u = a[1].replace(/&amp;/g, '&'); const m = /[?&]u=a1([^&]+)/.exec(u);
+      if (m) { try { u = Buffer.from(m[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch { /* enlace tal cual */ } }
+      const sn = /<p[^>]*>([\s\S]*?)<\/p>/.exec(b); add(limpia(a[2]), u, sn ? limpia(sn[1]) : '');
+    }
+  } catch { /* probamos DuckDuckGo */ }
+  if (out.length < 5) {
+    try {
+      const html = await httpGet('https://html.duckduckgo.com/html/?kl=es-es' + (ultimoAnio ? '&df=y' : '') + '&q=' + encodeURIComponent(q), { timeoutMs: 15000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
+      const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/gi; let m;
+      while ((m = re.exec(html))) { let u = m[1].replace(/&amp;/g, '&'); const g = /[?&]uddg=([^&]+)/.exec(u); if (g) u = decodeURIComponent(g[1]); if (u.startsWith('//')) u = 'https:' + u; add(limpia(m[2]), u, limpia(m[3] || '')); }
+    } catch { /* sin conexión */ }
+  }
+  return out;
+}
+
+// ---------- Carta / menú de un restaurante: busca el enlace en su web y, si no tiene, en un buscador
+const decEnt = s => s.replace(/&amp;/g, '&').replace(/&#x2F;/g, '/').replace(/&#38;/g, '&');
+function enlacesCarta(html, base) {
+  const out = [], re = /<a\b[^>]*?href\s*=\s*["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi; let m;
+  while ((m = re.exec(html))) {
+    const href = decEnt(m[1].trim()), txt = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (/^(mailto:|tel:|javascript:|whatsapp:)/i.test(href)) continue;
+    const h = href.toLowerCase(); let pts = 0;
+    if (/\bcarta\b|\bmen[uú]\b|\bmenus\b|\bmenú del día\b|\bcard[aá]pio\b/.test(txt)) pts += 3;
+    if (/carta|\/menu|menu\.|menus|men%c3%ba|-menu|menu-|cardapio/.test(h)) pts += 2;
+    if (/\.pdf(\?|$)/.test(h) && pts) pts += 1;
+    if (/(carta|menu|menú)\s*(de\s*)?(vinos|bebidas)/.test(txt)) pts -= 1;
+    if (pts < 2) continue;
+    try { out.push({ url: new URL(href, base).href, pts, txt: txt.slice(0, 40) }); } catch { /* enlace no válido */ }
+  }
+  return out.sort((a, b) => b.pts - a.pts);
+}
+const SITIOS_AGREGADORES = /tripadvisor|thefork|eltenedor|booking\.|yelp|google\.|facebook|instagram|youtube|wikipedia|paginasamarillas|restaurantguru|foursquare|just-eat|glovo|ubereats|wikiloc|mapcarta|infobel|2gis|opentable|minube|guiarepsol|yelu|cylex|e-oferta|tupaleta/i;
+async function cartaDeWeb(web) {
+  let url = /^https?:/.test(web) ? web : 'https://' + web;
+  const html = await httpGet(url, { timeoutMs: 9000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
+  const l = enlacesCarta(html, url);
+  if (l[0]) return { url: l[0].url, tipo: /men[uú]/.test(l[0].txt) && !/carta/.test(l[0].txt) ? 'menu' : 'carta', fuente: 'su web' };
+  if (/\.pdf(\?|$)/i.test(url)) return { url, tipo: 'carta', fuente: 'su web' };
+  return { url, tipo: 'web', fuente: 'su web' };
+}
+async function buscarCarta({ nombre, localidad, web }) {
+  try { if (web) { const r = await cartaDeWeb(web); if (r.tipo !== 'web') return r; var respaldo = r; } } catch { /* probamos el buscador */ }
+  try {
+    const q = `"${nombre}" ${localidad || ''} carta menú`;
+    const html = await httpGet('https://html.duckduckgo.com/html/?kl=es-es&q=' + encodeURIComponent(q), { timeoutMs: 9000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
+    const res = []; const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi; let m;
+    while ((m = re.exec(html)) && res.length < 6) {
+      let u = decEnt(m[1]); const g = /[?&]uddg=([^&]+)/.exec(u); if (g) u = decodeURIComponent(g[1]); if (u.startsWith('//')) u = 'https:' + u;
+      if (/^https?:/.test(u)) res.push({ url: u, txt: m[2].replace(/<[^>]+>/g, ' ').toLowerCase() });
+    }
+    const nom = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+    const rel = x => { const t = (x.txt + ' ' + x.url).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return nom.length && nom.filter(w => t.includes(w)).length >= Math.min(2, nom.length); };
+    const dir = res.filter(x => !SITIOS_AGREGADORES.test(x.url) && rel(x));
+    for (const x of dir.slice(0, 2)) {
+      if (/\.pdf(\?|$)/i.test(x.url) || /carta|menu/.test(x.url.toLowerCase())) return { url: x.url, tipo: /carta/.test(x.url.toLowerCase()) ? 'carta' : 'menu', fuente: 'buscador', probable: true };
+      try { const r = await cartaDeWeb(x.url); if (r.tipo !== 'web') return { ...r, fuente: 'buscador', probable: true }; if (!respaldo) respaldo = { ...r, fuente: 'buscador' }; } catch { /* siguiente */ }
+    }
+    if (!respaldo && dir[0]) respaldo = { url: dir[0].url, tipo: 'web', fuente: 'buscador' };
+  } catch { /* sin conexión */ }
+  return respaldo || { url: '', tipo: null };
+}
+
 async function webTexto(url) {
   const html = await httpGet(url, { timeoutMs: 30000, headers: { 'User-Agent': chromeUA(), Accept: 'text/html' } });
   const dec = s => s.replace(/\\n/g, '\n').replace(/\\u0026/g, '&').replace(/\\"/g, '"').replace(/\\\//g, '/');
@@ -406,6 +553,9 @@ ipcMain.handle('clipboard:write', (_e, t) => { clipboard.writeText(t); return tr
 ipcMain.handle('http:json', (_e, url) => httpGet(url, { json: true }));
 ipcMain.handle('osm:overpass', (_e, q) => overpass(q));
 ipcMain.handle('serp:search', (_e, p) => serpSearch(p));
+ipcMain.handle('aloj:web', (_e, q) => buscarAlojWeb(q || {}));
+ipcMain.handle('web:buscar', (_e, q, anio) => buscarLibre(q, anio));
+ipcMain.handle('carta:buscar', (_e, q) => buscarCarta(q || {}));
 ipcMain.handle('web:texto', (_e, u) => webTexto(u));
 ipcMain.handle('foto:aloj', (_e, q) => fotoAloj(q || {}));
 ipcMain.handle('fuel:prices', (_e, force) => { if (force) { const d = loadData(); if (d.cache) delete d.cache.fuel; saveData(d); } return fuelPrices(); });

@@ -124,6 +124,7 @@ const Cupones = (() => {
     return q;
   }
 
+  const usaSerp = v => !!v.cuponesSerp && tieneClave();
   async function buscar(v, avance) {
     const qs = consultas(v); if (!qs.length) throw new Error('Indica el destino del viaje en el cuestionario.');
     const res = new Map();
@@ -132,7 +133,8 @@ const Cupones = (() => {
       avance(`Buscando en Google, foros, webs de cupones y redes (${Math.min(i + 3, qs.length)}/${qs.length})…`);
       await Promise.all(qs.slice(i, i + 3).map(async c => {
         try {
-          const j = await bridge.serp({ engine: 'google', q: c.q, hl: 'es', gl: 'es', num: '10', tbs: 'qdr:y' }); hechas++;
+          // Por defecto, búsqueda gratuita (Bing/DuckDuckGo) que NO gasta consultas de SerpApi; SerpApi solo si lo activas
+          const j = usaSerp(v) ? await bridge.serp({ engine: 'google', q: c.q, hl: 'es', gl: 'es', num: '10', tbs: 'qdr:y' }) : { organic_results: (await bridge.buscarWeb(c.q, true)).map(o => ({ title: o.title, link: o.link, snippet: o.snippet })) }; hechas++;
           for (const o of (j.organic_results || [])) {
             if (!o.link || res.has(o.link)) continue;
             res.set(o.link, { titulo: o.title || '', url: o.link, snippet: o.snippet || '', fuente: o.source || host(o.link), tipo: tipoFuente(o.link), fechaPub: parseFecha(o.date), cat: c.cat, item: c.item || null });
@@ -212,9 +214,9 @@ const Cupones = (() => {
     const grupo = (titulo, lista, abierto) => lista.length ? `<details ${abierto ? 'open' : ''} style="margin-top:14px"><summary><h3 style="display:inline">${titulo} (${lista.length})</h3></summary><div class="tarjetas" style="margin-top:10px">${lista.map(c => tarjeta(c, r.cupones.indexOf(c))).join('')}</div></details>` : '';
     return `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div><h3 style="margin:0">🎟️ Cupones y descuentos en ${esc(dest || 'tu destino')}</h3><div class="sub">Busco en foros (Reddit, Forocoches, Los Viajeros, Tripadvisor…), webs de cupones (Chollometro, Groupon, Atrápalo…), blogs, webs oficiales de turismo y publicaciones abiertas de Instagram, Facebook, X y TikTok. Solo publicaciones del último año.</div></div>
-      <div class="acciones"><button class="btn" data-act="cupBuscar" ${tieneClave() && dest ? '' : 'disabled'}>🔍 ${r ? 'Buscar de nuevo' : 'Buscar cupones'}</button></div></div>
-      ${tieneClave() ? '' : avisoClave('cupones en foros, webs y redes')}
-      <div class="sub" style="font-size:12px;margin-top:6px">Cada búsqueda gasta entre 8 y 14 consultas de SerpApi. Incluye cupones del alojamiento, actividades y restaurantes que ya has elegido en el viaje.</div>
+      <div class="acciones"><button class="btn" data-act="cupBuscar" ${dest ? '' : 'disabled'}>🔍 ${r ? 'Buscar de nuevo' : 'Buscar cupones'}</button></div></div>
+      ${tieneClave() ? `<div class="chips" style="margin-top:8px"><label class="chip"><input type="checkbox" data-act="cupSerp" ${v.cuponesSerp ? 'checked' : ''}>Usar también SerpApi (mejores resultados, pero gasta 8-14 consultas por búsqueda)</label></div>` : ''}
+      <div class="sub" style="font-size:12px;margin-top:6px">${usaSerp(v) ? 'Con SerpApi: cada búsqueda gasta entre 8 y 14 consultas de tu cuota.' : 'Búsqueda gratuita con Bing y DuckDuckGo: no gasta consultas de SerpApi. Los resultados pueden ser algo menos completos que con Google.'} Incluye cupones del alojamiento, actividades y restaurantes que ya has elegido en el viaje.</div>
       <div id="cupEstado"></div></div>
       ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}
       ${r ? `<div class="panel"><h3 style="margin-top:0">Resumen</h3><p style="line-height:1.6">${resumen(r)}</p>
@@ -241,6 +243,7 @@ ACT.cupBuscar = async el => {
     toast(`🎟️ ${v.cupones.cupones.length} cupones encontrados (${n} vigentes o probables)`, 5000);
   } catch (e) { el.disabled = false; st.innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
 };
+ACT.cupSerp = async el => { viaje().cuponesSerp = !!el.checked; await guardar(); render(); };
 ACT.cupCopiar = async el => { await bridge.copy(el.dataset.cod); toast('📋 Código copiado: ' + el.dataset.cod); };
 ACT.cupGuardar = async el => {
   const v = viaje(); const c = v.cupones && v.cupones.cupones[+el.dataset.i]; if (!c) return;

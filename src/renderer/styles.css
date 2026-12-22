@@ -217,3 +217,22 @@ input[type=time]{background:var(--fondo);border:1px solid var(--borde);color:var
 .aloj-pin{position:absolute;left:110px;top:110px;transform:translate(-50%,-92%);font-size:30px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}
 .aloj-buscando{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:4px 8px;text-align:center}
 .aloj-sinfoto span{display:block;font-size:12px;color:var(--gris,#999)}.aloj-sinfoto{flex-direction:column}
+
+/* Calendario ida / vuelta */
+.cal { border: 1px solid var(--borde); border-radius: 12px; padding: 12px; background: var(--fondo); }
+.cal-resumen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.cal-pill { border: 1px solid var(--borde); border-radius: 20px; padding: 5px 12px; font-size: 13px; }
+.cal-pill.ida { border-color: var(--naranja); } .cal-pill.vuelta { border-color: var(--ambar); }
+.cal-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.cal-meses { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 900px) { .cal-meses { grid-template-columns: 1fr; } }
+.cal-titulo { text-align: center; font-family: Montserrat; font-weight: 700; text-transform: capitalize; margin-bottom: 6px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-dn { text-align: center; font-size: 11px; color: var(--texto-2); padding: 3px 0; }
+.cal-dia { border: 0; background: transparent; color: inherit; padding: 8px 0; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.cal-dia:hover:not(:disabled) { background: rgba(245, 78, 36, .25); }
+.cal-dia.pasado { opacity: .3; cursor: default; }
+.cal-dia.hoy { outline: 1px dashed var(--texto-2); }
+.cal-dia.rango { background: rgba(245, 78, 36, .18); border-radius: 0; }
+.cal-dia.ida { background: var(--naranja); color: #fff; font-weight: 700; }
+.cal-dia.vuelta { background: var(--ambar); color: #1d1f21; font-weight: 700; }

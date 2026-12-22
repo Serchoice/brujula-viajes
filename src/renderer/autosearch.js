@@ -25,7 +25,7 @@ function panelAuto(tab) {
       <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Servicios ${(v.servicios || []).length ? '(' + (v.serviciosModo === 'obligatorio' ? 'obligatorios' : 'preferentes') + ')' : ''}</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
       <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
-      <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (si no marcas ninguno, se muestran todos)</label><div class="chips">${Object.entries(TIPOS_RES).map(([k, l]) => `<label class="chip"><input type="checkbox" name="ftipo" value="${k}" ${f.tipos.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div></div>
+      <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (el que elegiste en el cuestionario)</label><div class="chips"><span class="etiqueta naranja">${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(' · ')}</span><label class="chip"><input type="checkbox" name="fotros" ${f.otros ? 'checked' : ''}>Mostrar también otros tipos</label></div></div></div>
       <div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="alojNombre" placeholder="🔎 Buscar un alojamiento por su nombre (o parte del nombre)" style="flex:3" value="${esc(S.alojNombre || '')}">
       <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="alojFinde" ${(S.alojFinde ?? (ida === 5 || ida === 6)) ? 'checked' : ''}>Escapada de fin de semana</label>
       <button class="btn borde" style="flex:0 0 auto" data-act="autoNombre">Buscar por nombre</button></div>
@@ -50,9 +50,11 @@ function panelAuto(tab) {
 }
 
 // "Solo con todos mis servicios" sale marcado si en el cuestionario elegiste servicios obligatorios
-const filtroAloj = () => { const v = typeof viaje === 'function' && viaje(); return Object.assign({ orden: 'precio', max: '', rating: 0, todos: !!(v && v.serviciosModo === 'obligatorio'), zona: 'localidad', tipos: [] }, S.fAloj && S.fAloj.viaje === (v && v.id) ? S.fAloj : {}); };
+const filtroAloj = () => { const v = typeof viaje === 'function' && viaje(); return Object.assign({ orden: 'precio', max: '', rating: 0, todos: !!(v && v.serviciosModo === 'obligatorio'), zona: 25, otros: false }, S.fAloj && S.fAloj.viaje === (v && v.id) ? S.fAloj : {}); };
 const TIPOS_RES = { rural: '🏡 Casas rurales', hotel: '🏨 Hoteles', cabana: '🛖 Cabañas', camping: '⛺ Campings', apartamento: '🏢 Apartamentos', pension: '🛏️ Pensiones', hostal: '🏠 Hostales' };
 const TIPO_UNO = { rural: 'Casa rural', hotel: 'Hotel', cabana: 'Cabaña', camping: 'Camping', apartamento: 'Apartamento', pension: 'Pensión', hostal: 'Hostal' };
+// Tipos que se consideran equivalentes al elegido en el cuestionario (OpenStreetMap y los buscadores clasifican de forma distinta)
+const COMPAT_TIPO = { hotel: ['hotel', 'hostal', 'pension'], rural: ['rural', 'pension', 'cabana'], cabanas: ['cabana', 'rural'], camping: ['camping'], apartamento: ['apartamento', 'rural'], pension: ['pension', 'hostal', 'rural'], hostal: ['hostal', 'pension', 'hotel'] };
 const ZONAS = { localidad: 'Solo en la localidad', 10: 'Con alrededores (10 km)', 25: 'Con alrededores (25 km)', 50: 'Con alrededores (50 km)' };
 function tipoDe(i) {
   const t = normN([i.tipoTxt, i.nombre, i.desc].filter(Boolean).join(' '));
@@ -68,14 +70,15 @@ const enLocalidad = (i, loc) => { const n = normN(loc.split(',')[0]); return (i.
 document.addEventListener('change', e => {
   const f = e.target.closest('#fAlojFil'); if (!f) return;
   S.fAloj = { viaje: viaje().id, max: f.querySelector('[name=max]').value, orden: f.querySelector('[name=orden]').value, rating: +f.querySelector('[name=rating]').value, todos: f.querySelector('[name=todos]').checked,
-    zona: f.querySelector('[name=zona]').value, tipos: [...f.querySelectorAll('[name=ftipo]:checked')].map(x => x.value) };
+    zona: f.querySelector('[name=zona]').value, otros: f.querySelector('[name=fotros]').checked };
   repintar('alojamiento');
 });
 function aplicarFiltroAloj(lst) {
   const f = filtroAloj();
   const loc = destActual(viaje());
+  const tiposOk = new Set(Calc.tiposAloj(viaje()).flatMap(t => COMPAT_TIPO[t] || [t]));
   let out = lst.filter(i => (!+f.max || i.noche == null || i.noche <= +f.max) && (!f.rating || (i.rating || 0) >= f.rating) && (!f.todos || !i.totalServ || i.cumple === i.totalServ)
-    && (!f.tipos.length || f.tipos.includes(tipoDe(i)))
+    && (f.otros || !tiposOk.size || tiposOk.has(tipoDe(i)) || i.porNombre)
     && (i.porNombre || (f.zona === 'localidad' ? enLocalidad(i, loc) : (i.dist == null || i.dist <= +f.zona))));
   const P = i => i.precio ?? 1e9;
   const orden = { precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
@@ -201,7 +204,7 @@ function tarjetaAloj(i, v) {
   const ss = i.nombre + (loc ? ', ' + loc : '');
   const urlB = Calc.urlBooking(vp, ss);
   const acciones = i.aprobado ? '<span class="etiqueta verde">✓ Añadido a tu viaje</span>' + (i.itemId ? `<button class="btn peq" data-act="reservarAloj" data-id="${i.itemId}">🛎️ Reservar ahora</button>` : '')
-    : `<button class="btn peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}">✅ Aprobar</button><button class="btn borde peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}" data-elegir="1">⭐ Elegir</button><button class="btn sec peq" data-act="autoDescartar" data-tab="alojamiento" data-id="${i.id}" title="Descartar">✕</button>`;
+    : `<button class="btn peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}">✅ Aprobar para decidir luego</button><button class="btn borde peq" data-act="autoAprobar" data-tab="alojamiento" data-id="${i.id}" data-elegir="1">⭐ Elegir</button><button class="btn sec peq" data-act="autoDescartar" data-tab="alojamiento" data-id="${i.id}" title="Descartar">✕</button>`;
   return `<div class="aloj-card">
     <div class="aloj-foto"${i.img ? '' : ` data-buscar="${esc(i.id)}"`}>${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy" data-id="${esc(i.id)}">` : mapaFoto(i)}${i.fotos && i.fotos.length > 1 ? `<span class="aloj-nfotos">📷 ${i.fotos.length}</span>` : ''}</div>
     <div class="aloj-info">
@@ -217,8 +220,13 @@ function tarjetaAloj(i, v) {
         ${i.etiquetas && i.etiquetas.length ? `<div style="margin-top:6px">${i.etiquetas.map(t => `<span class="etiqueta ${t[1] || ''}" style="margin:0 4px 4px 0">${esc(t[0])}</span>`).join('')}</div>` : ''}</div>
         <div class="aloj-precio"><div class="sub" style="font-size:12px">${n} noche${n > 1 ? 's' : ''}, ${g.adultos} adulto${g.adultos > 1 ? 's' : ''}${g.ninos ? ', ' + g.ninos + ' niño' + (g.ninos > 1 ? 's' : '') : ''}</div>
           ${i.precio != null ? `<div>${i.precioAntes && i.precioAntes > i.precio ? `<s class="aloj-tachado">${Calc.eur(i.precioAntes)}</s> ` : ''}<span class="aloj-importe">${Calc.eur(i.precio)}</span></div>${i.noche ? `<div class="sub" style="font-size:12px">${Calc.eur(i.noche)} / noche</div>` : ''}<div class="sub" style="font-size:12px">${i.sinTasas ? 'Sin impuestos ni cargos' : 'Incluye impuestos y cargos'}</div>` : `<div class="sub">${esc(i.precioTxt || 'Precio: consúltalo')}</div>`}
-          <button class="btn aloj-ver" data-act="abrir" data-url="${esc(urlB)}" data-titulo="${esc(i.nombre)} en Booking">Ver disponibilidad ›</button></div></div>
+          ${(i.ofertasWeb || []).length ? i.ofertasWeb.slice().sort((a, b) => (a.total || 1e9) - (b.total || 1e9)).map((o, k) => `<button class="btn ${k ? 'sec peq' : 'aloj-ver'}" style="${k ? 'margin-top:4px' : ''}" data-act="abrir" data-url="${esc(o.url)}" data-titulo="${esc(i.nombre)} en ${esc(o.fuente)}">${k ? '' : 'Ver oferta · '}${esc(o.fuente)}${o.total ? ' ' + Calc.eur(o.total) : ''} ›</button>`).join('') : `<button class="btn aloj-ver" data-act="abrir" data-url="${esc(urlB)}" data-titulo="${esc(i.nombre)} en Booking">Ver disponibilidad ›</button>`}</div></div>
       <div class="acciones" style="margin-top:8px;flex-wrap:wrap">${acciones}${i.ta ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(i.ta)}" data-titulo="Tripadvisor">🦉 Opiniones</button>` : ''}</div></div></div>`;
+}
+function enlacesOtrasWebs(v) {
+  const d = destActual(v), vp = Calc.vParada(v, S.destSel || 0), loc = d.split(',')[0];
+  const b = (n, u) => `<button class="btn sec peq" data-act="abrir" data-url="${esc(u)}" data-titulo="${n}">${n}</button>`;
+  return `<div class="acciones" style="margin:0 0 10px;flex-wrap:wrap"><span class="sub" style="align-self:center">Ver también en:</span>${b('🦉 Tripadvisor', 'https://www.tripadvisor.es/Search?q=' + encodeURIComponent('hoteles ' + loc) + '&ssrc=h')}${b('Booking', Calc.urlBooking(vp, loc))}${b('Airbnb', `https://www.airbnb.es/s/${encodeURIComponent(d.replace(/,\s*/g, '--').replace(/\s+/g, '-'))}/homes?checkin=${vp.ida}&checkout=${vp.vuelta}&adults=${Calc.grupo(vp).adultos}&children=${Calc.grupo(vp).ninos}`)}${b('Google Hoteles', 'https://www.google.com/travel/search?q=' + encodeURIComponent('hoteles ' + loc))}</div>`;
 }
 function pintarAuto(tab, r) {
   if (r.error) return `<div class="aviso">⚠️ ${esc(r.error)}</div>`;
@@ -227,9 +235,10 @@ function pintarAuto(tab, r) {
   const alt = tab === 'alojamiento' ? pintarAlternativas(r) : '';
   if (!vis.length) return alt + `<p class="sub">No hay opciones${r.items.length ? ' con estos filtros' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
   if (!vis.length) return `<p class="sub">No se han encontrado opciones${r.items.length ? ' (has descartado todas)' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
-  if (tab === 'alojamiento') return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} alojamientos · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''} · “Ver disponibilidad” abre Booking con tus fechas y viajeros</p>
+  if (tab === 'alojamiento') return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} alojamientos · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
+    ${enlacesOtrasWebs(viaje())}
     <div class="aloj-lista">${vis.map(i => tarjetaAloj(i, viaje())).join('')}</div>
-    <p class="sub" style="font-size:12px;margin-top:10px">Precios de Google Hoteles para tus fechas y tu grupo; la nota es sobre 10 (Google o Tripadvisor). “Aprobar” lo guarda como opción; “Elegir” lo marca como tu elección para el presupuesto.</p>`;
+    <p class="sub" style="font-size:12px;margin-top:10px">Precios de Google Hoteles para tus fechas y tu grupo; la nota es sobre 10 (Google o Tripadvisor). “Aprobar para decidir luego” lo guarda como opción; “Elegir” lo marca como tu elección para el presupuesto.</p>`;
   return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} opciones · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
     <div class="tarjetas">${vis.map(i => `<div class="tarjeta chollo">${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy">` : ''}${i.cat === 'alojamiento' ? `<div class="ubic" style="font-size:13px;color:var(--ambar);margin:2px 0 6px">📍 ${i.localidad ? esc(i.localidad) : i.localidad === '' ? 'Localidad sin datos' : '<span class="cargando"></span> localizando…'}${i.dist != null ? ' · a ' + (i.dist < 1 ? Math.round(i.dist * 1000) + ' m' : i.dist.toFixed(1) + ' km') + ' de ' + esc(destActual(viaje()).split(',')[0]) : ''}${tab === 'alojamiento' ? ' · ' + TIPO_UNO[tipoDe(i)] : ''}</div>` : ''}
       <h3 style="font-size:15px;margin-bottom:4px">${esc(i.nombre)}</h3>
@@ -254,9 +263,9 @@ ACT.autoBuscar = async el => {
     await guardar();
   }
   if ((tab === 'vuelos' || tab === 'comida' || tab.startsWith('inv')) && !tieneClave()) return toast('🔑 Añade la clave de SerpApi en Ajustes');
-  if (tab === 'comida' && document.getElementById('fCom')) { v.prefComida = FormsExtra.leerComida(document.getElementById('fCom')); await guardar(); }
-  if (tab === 'invNat' && document.getElementById('fNat')) { v.prefNaturaleza = FormsExtra.leerNaturaleza(document.getElementById('fNat')); await guardar(); }
-  el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…</p>';
+  if (tab === 'comida' && document.getElementById('fCom')) { v.prefComida = FormsExtra.leerComida(document.getElementById('fCom'), v.prefComida); await guardar(); }
+  if (tab === 'invNat' && document.getElementById('fNat')) { v.prefNaturaleza = FormsExtra.leerNaturaleza(document.getElementById('fNat'), v.prefNaturaleza, true); await guardar(); }
+  el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…' + (tab === 'alojamiento' ? '<br><span class="sub">Leyendo OpenStreetMap, Booking, Airbnb y Trivago a la vez: puede tardar hasta un minuto.</span>' : '') + '</p>';
   try { AUTO[key] = await ({ coche: autoCoche, alojamiento: x => autoAloj(Calc.vParada(x, S.destSel || 0)), vuelos: autoVuelos, actividades: autoAct, comida: autoComida, invNat: x => autoInvestigar(x, 'invNat'), invTema: x => autoInvestigar(x, 'invTema') }[tab])(v); }
   catch (e) { AUTO[key] = { error: errMsg(e) === 'SIN_CLAVE' ? 'Falta la clave de SerpApi (Ajustes).' : errMsg(e) }; }
   el.disabled = false; if (autoKey(tab) === key) repintar(tab);
@@ -312,7 +321,7 @@ function pedirPrecio(it, comparar) {
 async function autoAloj(v) {
   const dest = destActual(v); if (!dest) throw new Error('Indica un destino en el cuestionario.');
   const tipos = Calc.tiposAloj(v);
-  if (!tieneClave()) return alojOSM(v, dest, tipos);
+  if (!tieneClave()) { const r = await alojOSM(v, dest, tipos).catch(() => ({ items: [], fuente: 'OpenStreetMap', centro: null })); return fusionarWeb(r, v, dest); }
   if (!v.ida || !v.vuelta) throw new Error('Indica las fechas de ida y vuelta para buscar precios.');
   const noches = Math.max(1, Calc.noches(v));
   const TXT = { hotel: 'hoteles', cabanas: 'cabañas', camping: 'camping', rural: 'casas rurales', apartamento: 'apartamentos', pension: 'pensiones', hostal: 'hostales' };
@@ -341,8 +350,7 @@ async function autoAloj(v) {
   }
   if (c) items.forEach(i => { if (i.lat != null) i.dist = distKm(c, { lat: +i.lat, lon: +i.lon }); });
   const r = { items, fuente: ta.length ? 'Google Hoteles y Tripadvisor' : 'Google Hoteles', nota: 'filtra y ordena con los controles de arriba', centro: c };
-  completarUbicacion(r, v, dest);
-  return r;
+  return fusionarWeb(r, v, dest);
 }
 // "22% menos de lo habitual" → precio habitual (para mostrarlo tachado como en Booking)
 function precioHabitual(precio, deal) {
@@ -381,7 +389,47 @@ async function alojOSM(v, dest, tipos) {
       fotoWeb: t.website || t['contact:website'] || t.url || '', wikidata: t.wikidata || '', commons: t.wikimedia_commons || '', img: /^https:\/\//.test(t.image || '') ? t.image : '', estrellas: +t.stars || 0,
       lineas: [t.stars ? '⭐'.repeat(Math.min(5, +t.stars || 0)) : '', 'A ' + distKm(c, pt).toFixed(1) + ' km del centro', (t.phone || t['contact:phone']) ? '📞 ' + (t.phone || t['contact:phone']) : '', dir ? '📍 ' + dir : ''], proveedor: 'OpenStreetMap' }; })
     .sort((a, b) => (b.telefono || b.url ? 1 : 0) - (a.telefono || a.url ? 1 : 0) || a.dist - b.dist);
-  const r = { items: items.slice(0, 60), fuente: 'OpenStreetMap', nota: 'sin precios: añade una clave de SerpApi en Ajustes para ver precios', centro: c };
+  return { items: items.slice(0, 60), fuente: 'OpenStreetMap', centro: c };
+}
+
+// ---------- Resultados de Booking, Airbnb y Trivago (se leen de sus webs con una ventana oculta; ver main.js)
+const SITIO_WEB = { booking: 'Booking', airbnb: 'Airbnb', trivago: 'Trivago' };
+const claveNombre = n => normN(n).replace(/\b(hotel|apartamentos?|casa rural|casa|apartment|hostal|pension)\b/g, '').replace(/[^a-z0-9]/g, '');
+function itemWeb(x, sitio, v) {
+  const n = Math.max(1, Calc.noches(v)), total = x.total || (x.noche ? x.noche * n : null), noche = x.noche || (total ? total / n : null);
+  return { id: uid(), cat: 'alojamiento', nombre: x.nombre, img: x.img || '', precio: total, modo: 'total', precioTxt: total ? 'total ' + n + ' noches' : '', noche, rating: x.nota || 0, reviews: x.reviews || 0, estrellas: x.estrellas || 0,
+    localidad: x.localidad || null, dist: x.dist ?? null, tipoTxt: x.tipo || '', rental: sitio === 'airbnb', url: x.url, proveedor: SITIO_WEB[sitio], info: x.extra ? x.extra.split(' · ').filter(Boolean) : [],
+    lineas: [x.tipo || '', x.nota ? `⭐ ${(x.nota).toFixed(1)} (${x.reviews || 0} opiniones) · ${SITIO_WEB[sitio]}` : ''], etiquetas: [], ofertasWeb: [{ fuente: SITIO_WEB[sitio], url: x.url, total, noche }], cumple: 0, totalServ: 0 };
+}
+function unir(base, w) {
+  const of = w.ofertasWeb[0]; base.ofertasWeb = (base.ofertasWeb || []).concat(w.ofertasWeb);
+  const conPrecio = base.ofertasWeb.filter(o => o.total).sort((a, b) => a.total - b.total)[0];
+  if (conPrecio) { base.precio = conPrecio.total; base.noche = conPrecio.noche || base.noche; base.url = conPrecio.url; base.proveedor = conPrecio.fuente; base.precioTxt = w.precioTxt || base.precioTxt; }
+  else if (!base.url) base.url = of.url;
+  if (!base.img && w.img) base.img = w.img; if (!base.rating && w.rating) { base.rating = w.rating; base.reviews = w.reviews; }
+  if (!base.localidad && w.localidad) base.localidad = w.localidad; if (base.dist == null && w.dist != null) base.dist = w.dist;
+  if (!base.estrellas && w.estrellas) base.estrellas = w.estrellas; if (!(base.info || []).length && w.info.length) base.info = w.info;
+  base.lineas = (base.lineas || []).concat(w.lineas.filter(l => l && /⭐/.test(l)));
+}
+async function fusionarWeb(r, v, dest) {
+  const avisos = [];
+  if (!v.ida || !v.vuelta) avisos.push('indica las fechas de ida y vuelta para ver también Booking, Airbnb y Trivago');
+  else {
+    const g = Calc.grupo(v);
+    let res = []; try { res = await bridge.alojWeb({ destino: dest, ida: v.ida, vuelta: v.vuelta, adultos: g.adultos, ninos: g.ninos, edades: g.edades, habitaciones: +v.habitaciones || 1 }); } catch (e) { avisos.push('no se pudieron leer las webs de reservas (' + errMsg(e) + ')'); }
+    const porClave = new Map(); r.items.forEach(i => porClave.set(claveNombre(i.nombre), i));
+    for (const { sitio, items, error } of res) {
+      if (error || !items.length) { avisos.push(SITIO_WEB[sitio] + (error ? ' no respondió (' + error + ')' : ' no devolvió resultados')); continue; }
+      for (const x of items) {
+        const w = itemWeb(x, sitio, v), k = claveNombre(w.nombre); if (!k) continue;
+        let b = porClave.get(k); if (!b && k.length > 7) for (const [k2, i2] of porClave) if (k2.length > 7 && (k2.includes(k) || k.includes(k2))) { b = i2; break; }
+        if (b) unir(b, w); else { r.items.push(w); porClave.set(k, w); }
+      }
+      r.fuentesWeb = (r.fuentesWeb || []).concat(SITIO_WEB[sitio] + ' (' + items.length + ')');
+    }
+  }
+  r.fuente = [r.fuente, ...(r.fuentesWeb || [])].filter(Boolean).join(' · ');
+  r.nota = (avisos.length ? 'Aviso: ' + avisos.join('; ') + '. ' : '') + 'TripAdvisor no permite leer sus resultados desde la app: usa el botón «Ver también en Tripadvisor».';
   completarUbicacion(r, v, dest);
   return r;
 }
@@ -533,7 +581,7 @@ async function autoComida(v) {
 function consultasInv(v, tipo) {
   const dest = destActual(v);
   if (tipo === 'invNat') {
-    const p = Object.assign({ tipos: ['cascadas', 'miradores'], maxKm: 10, dificultad: 'familiar', modo: 'ambos' }, v.prefNaturaleza || {});
+    const p = Object.assign({ tipos: ['cascadas', 'miradores'], maxKm: 5, dificultad: 'familiar', modo: 'ambos' }, v.prefNaturaleza || {}, (v.prefNaturaleza || {}).maxKmTab != null ? { maxKm: v.prefNaturaleza.maxKmTab } : {});
     const que = p.tipos.map(t => ({ cascadas: 'cascadas', miradores: 'miradores', monumentos: 'monumentos naturales', espacios: 'parques naturales', lagos: 'lagos', cuevas: 'cuevas', cimas: 'picos', playas: 'calas', senderos: 'rutas de senderismo' }[t])).filter(Boolean).slice(0, 3).join(' ');
     const dif = { familiar: 'fáciles con niños', moderada: 'moderadas', forma: 'exigentes' }[p.dificultad] || '';
     return { web: `${p.modo === 'coche' ? 'ruta en coche' : 'rutas'} ${dif} ${que} cerca de ${dest}`, yt: `rutas ${que} ${dest} ${dif}` };

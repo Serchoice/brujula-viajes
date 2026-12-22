@@ -3,7 +3,7 @@
 
 // ================= PLAN DE COMIDAS =================
 const MEALS = { desayuno: '☕ Desayuno', comida: '🍽️ Comida', cena: '🌙 Cena' };
-const precioDef = m => +({ desayuno: aj().precioDesayuno ?? 6, comida: aj().precioComida ?? 18, cena: aj().precioCena ?? 22 }[m]);
+const precioDef = m => +({ desayuno: aj().precioDesayuno ?? 4, comida: aj().precioComida ?? 16, cena: aj().precioCena ?? 12 }[m]);
 function diasViaje(v) {
   if (!v.ida) return [];
   const out = []; const fin = v.vuelta || v.ida;
@@ -305,8 +305,8 @@ function tResumenFinal(v) {
     <p class="sub" style="font-size:12px">Gastos fijos (reservados): <b>${Calc.eur(fijo)}</b> · Aproximados: <b>${Calc.eur(b.total - fijo)}</b> · Por persona: <b>${Calc.eur(b.porPersona)}</b></p></div>
     <div class="panel"><h3 style="margin-top:0">🌤️ Tiempo en destino</h3><div id="tiempo"><span class="cargando"></span> Consultando previsión…</div></div></div>
     ${tabla('🏨 Alojamiento', elegidos('alojamiento'), 'Aún no has elegido alojamiento.')}
-    ${v.transporte === 'avion' && window.Vuelo && Vuelo.textoVuelo(v) ? `<div class="info">${esc(Vuelo.textoVuelo(v))}</div>` : ''}
-    ${v.transporte === 'coche' ? '' : tabla('✈️🚆 Transporte y traslados', [...elegidos('vuelo'), ...elegidos('tren'), ...elegidos('coche'), ...elegidos('traslado')], 'Aún no has elegido transporte.')}
+    ${Calc.usa(v, 'avion') && window.Vuelo && Vuelo.textoVuelo(v) ? `<div class="info">${esc(Vuelo.textoVuelo(v))}</div>` : ''}
+    ${!Calc.usa(v, 'avion', 'tren', 'ave', 'alquiler') ? '' : tabla('✈️🚆 Transporte y traslados', [...elegidos('vuelo'), ...elegidos('tren'), ...elegidos('coche'), ...elegidos('traslado')], 'Aún no has elegido transporte.')}
     ${comidasTxt}
     ${tabla('🎟️ Actividades', elegidos('actividad'), 'Aún no has elegido actividades.', 'aloj')}
     ${listaExcursiones(v)}`;

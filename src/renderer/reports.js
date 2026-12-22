@@ -63,7 +63,13 @@
   // Parámetros de viajeros para SerpApi
   const serpGrupo = v => { const g = grupo(v); return Object.assign({ adults: String(g.adultos) }, g.ninos ? { children: String(g.ninos), children_ages: g.edades.join(',') } : {}); };
   const noches = v => { if (!v.ida || !v.vuelta) return 0; return Math.max(0, Math.round((new Date(v.vuelta) - new Date(v.ida)) / 86400000)); };
-  const usaCoche = v => v.transporte === 'coche' || v.transporte === 'alquiler';
+  // Varios medios de transporte (combinaciones): v.transportes es la lista; v.transporte queda como el "principal" (compatibilidad)
+  const PRIORIDAD_TR = ['avion', 'ave', 'tren', 'alquiler', 'coche'];
+  const trs = v => { const l = Array.isArray(v.transportes) && v.transportes.length ? v.transportes : (v.transporte ? [v.transporte] : []); return l.filter(k => TRANSPORTE[k]); };
+  const principalTr = l => PRIORIDAD_TR.find(k => l.includes(k)) || l[0] || 'coche';
+  const usa = (v, ...ks) => { const l = trs(v); return ks.some(k => l.includes(k)); };
+  const usaCoche = v => usa(v, 'coche', 'alquiler');
+  const txtTransportes = v => trs(v).map(k => TRANSPORTE[k]).join(' + ');
 
   function itemTotal(it, v) {
     const p = +it.precio || 0, per = Math.max(1, +v.personas || 1), n = Math.max(1, it.cat === 'alojamiento' && it.nochesParada != null ? +it.nochesParada : noches(v));
@@ -86,7 +92,7 @@
   // Opción sin precio todavía (p. ej. agencia de alquiler encontrada sin tarifa): se muestra "Pendiente" en lugar de 0 €
   const pendiente = i => !(+i.precio) && (i.precioPendiente || /precio pendiente/i.test(i.notas || ''));
   const elegido = i => i.estado === 'elegida' || i.estado === 'reservada';
-  const catVisible = (v, cat) => !(v.transporte === 'coche' && CATS_TRANSPORTE.includes(cat));
+  const catVisible = (v, cat) => !CATS_TRANSPORTE.includes(cat) || (cat === 'vuelo' ? usa(v, 'avion') : cat === 'tren' ? usa(v, 'tren', 'ave') : cat === 'traslado' ? usa(v, 'avion', 'tren', 'ave') : usa(v, 'alquiler', 'avion', 'tren', 'ave'));
   // Km de ida y de vuelta (la vuelta es el último tramo cuando se vuelve al origen)
   function kmIdaVuelta(v) {
     const r = v.ruta; if (!r || !r.totalKm) return null;
@@ -118,7 +124,7 @@
     }
     const comb = combustible(v);
     if (comb) filas.push({ cat: 'combustible', label: '⛽ Combustible (' + (kmIdaVuelta(v) && kmIdaVuelta(v).vuelve ? 'ida ' + Math.round(kmIdaVuelta(v).ida) + ' + vuelta ' + Math.round(kmIdaVuelta(v).vuelta) + ' km' : Math.round(comb.km) + ' km') + ')', importe: comb.coste, estimado: true, n: 1 });
-    if (['avion', 'tren', 'ave'].includes(v.transporte) && v.combAlquiler && v.combAlquiler.coste) filas.push({ cat: 'combAlquiler', label: '⛽ Gasolina coche de alquiler (' + Math.round(v.combAlquiler.km) + ' km)', importe: v.combAlquiler.coste, estimado: true, n: 1 });
+    if (usa(v, 'avion', 'tren', 'ave') && v.combAlquiler && v.combAlquiler.coste) filas.push({ cat: 'combAlquiler', label: '⛽ Gasolina coche de alquiler (' + Math.round(v.combAlquiler.km) + ' km)', importe: v.combAlquiler.coste, estimado: true, n: 1 });
     if (usaCoche(v) && +v.peajes) filas.push({ cat: 'peajes', label: '🛣️ Peajes y aparcamientos', importe: +v.peajes, estimado: true, n: 1 });
     const total = filas.reduce((s, f) => s + f.importe, 0);
     return { filas, total, porPersona: total / Math.max(1, +v.personas || 1), noches: noches(v), comb };
@@ -132,8 +138,8 @@
       'Viajeros::' + (v.personas || 1) + ' personas' + (+v.ninos ? ' (' + txtGrupo(v) + ')' : ''),
       'Origen::' + (v.origen || '—'),
       'Destino(s)::' + ((v.destinos || []).filter(Boolean).join(' → ') || '—') + ' (' + (v.ambito === 'internacional' ? 'internacional' : 'nacional') + ', ' + (v.rutaTipo === 'varios' ? 'ruta con varios destinos' : 'un destino') + ')',
-      'Transporte::' + (TRANSPORTE[v.transporte] || '—') + (v.transporte === 'avion' && (v.iataOrigen || v.iataDestino) ? ' (' + (v.iataOrigen || '?') + ' → ' + (v.iataDestino || '?') + ')' : ''),
-      ...(v.transporte === 'avion' && window.Vuelo && window.Vuelo.textoVuelo(v) ? ['Tiempo de vuelo::' + window.Vuelo.textoVuelo(v).replace(/^✈️ Tiempo de vuelo /, '')] : [])
+      'Transporte::' + (txtTransportes(v) || '—') + (usa(v, 'avion') && (v.iataOrigen || v.iataDestino) ? ' (' + (v.iataOrigen || '?') + ' → ' + (v.iataDestino || '?') + ')' : ''),
+      ...(usa(v, 'avion') && window.Vuelo && window.Vuelo.textoVuelo(v) ? ['Tiempo de vuelo::' + window.Vuelo.textoVuelo(v).replace(/^✈️ Tiempo de vuelo /, '')] : [])
     ];
     const t = window.Temas && window.Temas.tema(v);
     if (t) p.push('Viaje temático::' + t.emoji + ' ' + t.nombre);
@@ -150,7 +156,7 @@
     if (tiposAloj(v).includes('hotel')) p.push('Habitaciones::' + (v.habitaciones || '—') + ' habitaciones, ' + (v.personasHab || 2) + ' personas por habitación');
     if (v.prefNaturaleza && v.quiereRutas !== false) { const n = v.prefNaturaleza; p.push('Rutas por la naturaleza::máx. ' + n.maxKm + ' km, ' + ({ pie: 'a pie', coche: 'en coche', ambos: 'a pie o en coche' }[n.modo] || '') + ', dificultad ' + ({ familiar: 'familiar', moderada: 'moderada', forma: 'exigente' }[n.dificultad] || '') + ', radio ' + n.radio + ' km'); }
     if (v.prefComida && v.quiereComida !== false) { const c = v.prefComida; const D = { vegan: 'vegano', vegetarian: 'vegetariano', gluten_free: 'sin gluten', lactose_free: 'sin lactosa' }; p.push('Restaurantes::precio ' + ({ barato: 'económico', medio: 'medio', caro: 'alto', indiferente: 'indiferente' }[c.precio] || '') + (c.dietas && c.dietas.length ? ', ' + c.dietas.map(d => D[d]).join(', ') : '') + (c.ninos ? ', apto para niños' : '') + ', a menos de ' + c.radio + ' km'); }
-    if (v.transporte === 'alquiler') p.push('Alquiler de vehículo::recogida en ' + (v.alquilerLugar === 'origen' ? 'origen' : 'destino') + (v.vehiculoTipo ? ', tipo ' + v.vehiculoTipo : ''));
+    if (usa(v, 'alquiler')) p.push('Alquiler de vehículo::recogida en ' + (v.alquilerLugar === 'origen' ? 'origen' : 'destino') + (v.vehiculoTipo ? ', tipo ' + v.vehiculoTipo : ''));
     return p;
   }
   function seccionVuelo(v) {
@@ -163,7 +169,7 @@
       ...(txt && /elegido/.test(txt) ? ['Vuelo elegido::' + txt.replace(/^✈️ Tiempo de vuelo del vuelo elegido: /, '').replace(/ · estimado.*$/, '')] : [])] };
   }
   function seccionRuta(v) {
-    if (v.transporte === 'avion') return seccionVuelo(v);
+    if (usa(v, 'avion') && !usa(v, 'coche', 'alquiler')) return seccionVuelo(v);
     const r = v.ruta; if (!r || !r.tramos) return null;
     const filas = r.tramos.map(t => [t.de, t.a, Math.round(t.km) + ' km', Math.floor(t.min / 60) + ' h ' + Math.round(t.min % 60) + ' min']);
     const totMin = r.tramos.reduce((s, t) => s + t.min, 0);
@@ -208,7 +214,7 @@
     const b = presupuesto(v);
     const secs = [{ titulo: 'Datos del viaje', parrafos: datosViaje(v).concat(preferencias(v)) }];
     const rs = seccionRuta(v); if (rs) secs.push(rs);
-    if (window.Traslados && v.transporte !== 'coche') secs.push(...window.Traslados.seccion(v, false));
+    if (window.Traslados && usa(v, 'avion', 'tren', 'ave')) secs.push(...window.Traslados.seccion(v, false));
     if (window.Plan) { const sc = window.Plan.seccionComidas(v); if (sc) secs.push(sc); secs.push(...window.Plan.seccionesExcursiones(v)); }
     for (const [cat, label] of Object.entries(CATS)) {
       if (cat === 'traslado' && window.Traslados) continue; // ya va en las secciones de traslado, solo con la opción elegida
@@ -226,29 +232,24 @@
     return { titulo: 'Informe detallado · ' + (v.nombre || 'Viaje'), subtitulo: 'Desglose completo de precios y opciones', secciones: secs };
   }
 
+  // Informe para agente de viajes: solo datos del viaje, preferencias de alojamiento y transporte, presupuesto de alojamiento + transporte y las sugerencias del cliente
   function informeAgente(v, ajustes) {
     const b = presupuesto(v);
     const a = ajustes || {};
     const secs = [];
     const contacto = [a.nombreContacto && 'Nombre::' + a.nombreContacto, a.telefono && 'Teléfono::' + a.telefono, a.email && 'Correo::' + a.email].filter(Boolean);
     secs.push({ titulo: 'Solicitud para agencia de viajes', parrafos: [
-      'Solicitamos que organicen el viaje descrito a continuación, respetando en lo posible las preferencias y el presupuesto indicados. Las opciones marcadas como “Elegida” son nuestras preferidas; las demás son alternativas que hemos valorado.'
+      'Solicitamos que organicen el viaje descrito a continuación, respetando en lo posible las preferencias y el presupuesto indicados.'
     ].concat(contacto) });
     secs.push({ titulo: 'Datos del viaje', parrafos: datosViaje(v) });
-    secs.push({ titulo: 'Preferencias', parrafos: preferencias(v) });
-    const rs = seccionRuta(v); if (rs) secs.push(rs);
-    if (window.Traslados && v.transporte !== 'coche') secs.push(...window.Traslados.seccion(v, true));
-    if (window.Plan) { const sc = window.Plan.seccionComidas(v); if (sc) secs.push(sc); secs.push(...window.Plan.seccionesExcursiones(v)); }
-    const items = (v.items || []).slice().sort((x, y) => (x.estado === 'opcion') - (y.estado === 'opcion'));
-    if (items.length) {
-      const t = tablaItems(v, items);
-      secs.push({ titulo: 'Opciones encontradas', parrafos: [], tabla: t });
-      const cs = seccionContactos(v, true); if (cs) secs.push(cs);
-      const enl = items.filter(i => i.url).map(i => (i.concepto || i.proveedor) + '::' + i.url);
-      if (enl.length) secs.push({ titulo: 'Enlaces de referencia', parrafos: enl });
-    }
-    secs.push({ titulo: 'Presupuesto orientativo', parrafos: ['Presupuesto total estimado::' + eur(b.total), 'Por persona::' + eur(b.porPersona)].concat(v.presupuestoMax ? ['Presupuesto máximo del cliente::' + eur(+v.presupuestoMax)] : []),
-      tabla: { cabecera: ['Concepto', 'Estado', 'Importe'], filas: b.filas.map(f => [f.label, (f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]), total: ['TOTAL', '', eur(b.total)] } });
+    // Preferencias: solo alojamiento y transporte (sin restaurantes, bares ni rutas)
+    secs.push({ titulo: 'Preferencias', parrafos: preferencias(v).filter(x => !/^(Restaurantes|Rutas por la naturaleza)::/.test(x)) });
+    if (window.Traslados && usa(v, 'avion', 'tren', 'ave')) secs.push(...window.Traslados.seccion(v, true));
+    const CATS_AG = ['alojamiento', 'vuelo', 'tren', 'coche', 'traslado'];
+    const filas = b.filas.filter(f => CATS_AG.includes(f.cat)), total = filas.reduce((s, f) => s + f.importe, 0);
+    secs.push({ titulo: 'Presupuesto orientativo', parrafos: ['Alojamiento y transporte::' + eur(total), 'Por persona::' + eur(total / Math.max(1, +v.personas || 1))].concat(v.presupuestoMax ? ['Presupuesto máximo del cliente::' + eur(+v.presupuestoMax)] : []),
+      tabla: { cabecera: ['Concepto', 'Estado', 'Importe'], filas: filas.map(f => [f.label, (f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]), total: ['TOTAL', '', eur(total)] } });
+    if (v.sugerenciaAgente && v.sugerenciaAgente.trim()) secs.push({ titulo: 'Sugerencias del cliente', parrafos: v.sugerenciaAgente.trim().split(/\n+/) });
     if (v.notas) secs.push({ titulo: 'Observaciones', parrafos: [v.notas] });
     return { titulo: 'Solicitud de viaje · ' + (v.nombre || 'Viaje'), subtitulo: 'Documento para agente de viajes · ' + new Date().toLocaleDateString('es-ES'), secciones: secs };
   }
@@ -293,6 +294,6 @@
     <footer>Generado el ${new Date().toLocaleString('es-ES')} con Brújula Viajes. Precios orientativos: confírmalos al reservar.</footer></body></html>`;
   }
 
-  window.Calc = { grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
+  window.Calc = { trs, principalTr, usa, txtTransportes, grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
   window.Informes = { resumen: informeResumen, detallado: informeDetallado, agente: informeAgente, equipaje: informeEquipaje, html: reportHtml };
 })();
