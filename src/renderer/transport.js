@@ -24,7 +24,15 @@ const aeropuerto = iata => { const a = (window.AEROPUERTOS || []).find(x => x[0]
 async function calcularAeropuertos(v) {
   const out = { origen: [], destino: [] };
   const reg = v.ambito === 'internacional' ? '' : 'es';
-  if (v.origen) out.origen = aeropuertosCerca(await geocode(v.origen, reg), 5, 300, reg ? 'ES' : '');
+  if (v.origen) {
+    // El origen suele ser la ciudad de casa: se busca primero en España (si no, «Madrid» salía en Chile) y solo si no existe se busca en todo el mundo
+    let po = null; try { po = await geocode(v.origen, 'es'); } catch { po = null; }
+    if (!po) po = await geocode(v.origen, reg);
+    out.origen = aeropuertosCerca(po, 5, 300, po && po.pais && po.pais !== 'es' && !reg ? '' : (reg || (po && po.cc === 'es') ? 'ES' : ''));
+    // Si la ciudad tiene aeropuerto grande con su mismo nombre (Madrid → MAD), va el primero
+    const n = normN(String(v.origen).split(',')[0]); const A = (window.AEROPUERTOS || []).find(x => x[6] === 'L' && normN(x[2]) === n && distKm(po, { lat: x[4], lon: x[5] }) < 150);
+    if (A) { const e = out.origen.find(x => x.iata === A[0]) || { iata: A[0], nombre: A[1], ciudad: A[2], pais: A[3], lat: A[4], lon: A[5], grande: true, km: distKm(po, { lat: A[4], lon: A[5] }) }; out.origen = [e, ...out.origen.filter(x => x.iata !== A[0])].slice(0, 5); }
+  }
   const d = (v.destinos || []).filter(Boolean);
   if (d.length) out.destino = aeropuertosCerca(await geocode(d[0], reg), 5, 300, reg ? 'ES' : '');
   return out;

@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 !define APPNAME "Brújula Viajes"
 !define EXE "BrujulaViajes.exe"
-!define VERSION "2.6.0"
+!define VERSION "2.6.1"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BrujulaViajes"
 Name "${APPNAME}"
 OutFile "..\dist\BrujulaViajes-Instalador-${VERSION}.exe"
@@ -22,7 +22,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Spanish"
-VIProductVersion "2.6.0.0"
+VIProductVersion "2.6.1.0"
 VIAddVersionKey /LANG=${LANG_SPANISH} "ProductName" "${APPNAME}"
 VIAddVersionKey /LANG=${LANG_SPANISH} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_SPANISH} "FileDescription" "Instalador de ${APPNAME}"
