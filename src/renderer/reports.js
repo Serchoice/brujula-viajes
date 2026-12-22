@@ -5,7 +5,7 @@
     alojamiento: '🏨 Alojamiento', vuelo: '✈️ Vuelos', tren: '🚆 Tren', coche: '🚗 Coche de alquiler',
     traslado: '🚕 Traslados', actividad: '🎟️ Actividades y entradas', comida: '🍽️ Comidas', seguro: '🛡️ Seguro de viaje', otros: '📦 Otros'
   };
-  const TRANSPORTE = { coche: 'Coche propio', alquiler: 'Coche de alquiler', tren: 'Tren', ave: 'Tren de alta velocidad', avion: 'Avión' };
+  const TRANSPORTE = { coche: 'Coche propio', alquiler: 'Coche de alquiler', tren: 'Tren', ave: 'Tren de alta velocidad', avion: 'Avión', publico: 'Transporte público' };
   const ALOJ = { hotel: 'Hotel', cabanas: 'Cabañas', camping: 'Camping', rural: 'Casa rural', apartamento: 'Apartamento', pension: 'Pensión', hostal: 'Hostal' };
   const SERV = { chimenea: 'Chimenea', piscina: 'Piscina', wifi: 'Wifi', spa: 'Spa', desayuno: 'Desayuno incluido', bano: 'Baño en la habitación', parking: 'Parking privado' };
   const MODOS = { total: 'Precio total', persona: 'Por persona', noche: 'Por noche', personaNoche: 'Por persona y noche' };
@@ -64,7 +64,8 @@
   const serpGrupo = v => { const g = grupo(v); return Object.assign({ adults: String(g.adultos) }, g.ninos ? { children: String(g.ninos), children_ages: g.edades.join(',') } : {}); };
   const noches = v => { if (!v.ida || !v.vuelta) return 0; return Math.max(0, Math.round((new Date(v.vuelta) - new Date(v.ida)) / 86400000)); };
   // Varios medios de transporte (combinaciones): v.transportes es la lista; v.transporte queda como el "principal" (compatibilidad)
-  const PRIORIDAD_TR = ['avion', 'ave', 'tren', 'alquiler', 'coche'];
+  const PRIORIDAD_TR = ['avion', 'ave', 'tren', 'alquiler', 'coche', 'publico'];
+  const enTramos = v => !!(window.Tramos && window.Tramos.enTramos(v));
   const trs = v => { const l = Array.isArray(v.transportes) && v.transportes.length ? v.transportes : (v.transporte ? [v.transporte] : []); return l.filter(k => TRANSPORTE[k]); };
   const principalTr = l => PRIORIDAD_TR.find(k => l.includes(k)) || l[0] || 'coche';
   const usa = (v, ...ks) => { const l = trs(v); return ks.some(k => l.includes(k)); };
@@ -114,6 +115,7 @@
     const filas = [];
     const plan = window.Plan && window.Plan.planActivo(v);
     for (const [cat, label] of Object.entries(CATS)) {
+      if (cat === 'comida' && plan && v.comidasCero) { filas.push({ cat, label: '🍽️ Comidas: no calculado, ten previsión', importe: 0, estimado: true, sinCalcular: true, n: 0 }); continue; }
       if (cat === 'comida' && plan) { const c = window.Plan.costeComidas(v); if (c.total) filas.push({ cat, label, importe: c.total, estimado: c.nLibre > 0, n: c.nAsig }); continue; }
       if (!catVisible(v, cat)) continue;
       const de = items.filter(i => i.cat === cat);
@@ -124,7 +126,8 @@
     }
     const comb = combustible(v);
     if (comb) filas.push({ cat: 'combustible', label: '⛽ Combustible (' + (kmIdaVuelta(v) && kmIdaVuelta(v).vuelve ? 'ida ' + Math.round(kmIdaVuelta(v).ida) + ' + vuelta ' + Math.round(kmIdaVuelta(v).vuelta) + ' km' : Math.round(comb.km) + ' km') + ')', importe: comb.coste, estimado: true, n: 1 });
-    if (usa(v, 'avion', 'tren', 'ave') && v.combAlquiler && v.combAlquiler.coste) filas.push({ cat: 'combAlquiler', label: '⛽ Gasolina coche de alquiler (' + Math.round(v.combAlquiler.km) + ' km)', importe: v.combAlquiler.coste, estimado: true, n: 1 });
+    if (enTramos(v) && window.Tramos.costePublico(v)) filas.push({ cat: 'publico', label: '🚇 Transporte público (metro, tren, autobús)', importe: window.Tramos.costePublico(v), estimado: true, n: 1 });
+    if (!enTramos(v) && usa(v, 'avion', 'tren', 'ave') && v.combAlquiler && v.combAlquiler.coste) filas.push({ cat: 'combAlquiler', label: '⛽ Gasolina coche de alquiler (' + Math.round(v.combAlquiler.km) + ' km)', importe: v.combAlquiler.coste, estimado: true, n: 1 });
     if (usaCoche(v) && +v.peajes) filas.push({ cat: 'peajes', label: '🛣️ Peajes y aparcamientos', importe: +v.peajes, estimado: true, n: 1 });
     const total = filas.reduce((s, f) => s + f.importe, 0);
     return { filas, total, porPersona: total / Math.max(1, +v.personas || 1), noches: noches(v), comb };
@@ -138,6 +141,7 @@
       'Viajeros::' + (v.personas || 1) + ' personas' + (+v.ninos ? ' (' + txtGrupo(v) + ')' : ''),
       'Origen::' + (v.origen || '—'),
       'Destino(s)::' + ((v.destinos || []).filter(Boolean).join(' → ') || '—') + ' (' + (v.ambito === 'internacional' ? 'internacional' : 'nacional') + ', ' + (v.rutaTipo === 'varios' ? 'ruta con varios destinos' : 'un destino') + ')',
+      ...(enTramos(v) ? window.Tramos.texto(v) : []),
       'Transporte::' + (txtTransportes(v) || '—') + (usa(v, 'avion') && (v.iataOrigen || v.iataDestino) ? ' (' + (v.iataOrigen || '?') + ' → ' + (v.iataDestino || '?') + ')' : ''),
       ...(usa(v, 'avion') && window.Vuelo && window.Vuelo.textoVuelo(v) ? ['Tiempo de vuelo::' + window.Vuelo.textoVuelo(v).replace(/^✈️ Tiempo de vuelo /, '')] : [])
     ];
@@ -184,7 +188,7 @@
 
   function informeResumen(v) {
     const b = presupuesto(v);
-    const filas = b.filas.map(f => [f.label, (f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]);
+    const filas = b.filas.map(f => [f.label, (f.sinCalcular ? 'Sin calcular' : f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]);
     return {
       titulo: 'Resumen de precios · ' + (v.nombre || 'Viaje'),
       subtitulo: fecha(v.ida) + ' → ' + fecha(v.vuelta) + ' · ' + (v.personas || 1) + ' personas · ' + ((v.destinos || []).filter(Boolean).join(', ') || ''),
@@ -227,7 +231,7 @@
     }
     const cs = seccionContactos(v, false); if (cs) secs.push(cs);
     secs.push({ titulo: 'Desglose del presupuesto', parrafos: ['Las categorías “Estimado” usan la opción más barata guardada o el cálculo automático.'],
-      tabla: { cabecera: ['Concepto', 'Estado', 'Importe', '% del total'], filas: b.filas.map(f => [f.label, (f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe), b.total ? (f.importe / b.total * 100).toFixed(1) + ' %' : '']), total: ['TOTAL', '', eur(b.total), '100 %'] } });
+      tabla: { cabecera: ['Concepto', 'Estado', 'Importe', '% del total'], filas: b.filas.map(f => [f.label, (f.sinCalcular ? 'Sin calcular' : f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe), b.total ? (f.importe / b.total * 100).toFixed(1) + ' %' : '']), total: ['TOTAL', '', eur(b.total), '100 %'] } });
     secs.push({ titulo: 'Reparto', parrafos: ['Por persona::' + eur(b.porPersona), b.noches ? 'Por noche::' + eur(b.total / b.noches) : '', b.noches ? 'Por persona y noche::' + eur(b.porPersona / b.noches) : ''].filter(Boolean) });
     return { titulo: 'Informe detallado · ' + (v.nombre || 'Viaje'), subtitulo: 'Desglose completo de precios y opciones', secciones: secs };
   }
@@ -245,10 +249,10 @@
     // Preferencias: solo alojamiento y transporte (sin restaurantes, bares ni rutas)
     secs.push({ titulo: 'Preferencias', parrafos: preferencias(v).filter(x => !/^(Restaurantes|Rutas por la naturaleza)::/.test(x)) });
     if (window.Traslados && usa(v, 'avion', 'tren', 'ave')) secs.push(...window.Traslados.seccion(v, true));
-    const CATS_AG = ['alojamiento', 'vuelo', 'tren', 'coche', 'traslado'];
+    const CATS_AG = ['alojamiento', 'vuelo', 'tren', 'coche', 'traslado', 'publico'];
     const filas = b.filas.filter(f => CATS_AG.includes(f.cat)), total = filas.reduce((s, f) => s + f.importe, 0);
     secs.push({ titulo: 'Presupuesto orientativo', parrafos: ['Alojamiento y transporte::' + eur(total), 'Por persona::' + eur(total / Math.max(1, +v.personas || 1))].concat(v.presupuestoMax ? ['Presupuesto máximo del cliente::' + eur(+v.presupuestoMax)] : []),
-      tabla: { cabecera: ['Concepto', 'Estado', 'Importe'], filas: filas.map(f => [f.label, (f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]), total: ['TOTAL', '', eur(total)] } });
+      tabla: { cabecera: ['Concepto', 'Estado', 'Importe'], filas: filas.map(f => [f.label, (f.sinCalcular ? 'Sin calcular' : f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]), total: ['TOTAL', '', eur(total)] } });
     if (v.sugerenciaAgente && v.sugerenciaAgente.trim()) secs.push({ titulo: 'Sugerencias del cliente', parrafos: v.sugerenciaAgente.trim().split(/\n+/) });
     if (v.notas) secs.push({ titulo: 'Observaciones', parrafos: [v.notas] });
     return { titulo: 'Solicitud de viaje · ' + (v.nombre || 'Viaje'), subtitulo: 'Documento para agente de viajes · ' + new Date().toLocaleDateString('es-ES'), secciones: secs };
@@ -294,6 +298,6 @@
     <footer>Generado el ${new Date().toLocaleString('es-ES')} con Brújula Viajes. Precios orientativos: confírmalos al reservar.</footer></body></html>`;
   }
 
-  window.Calc = { trs, principalTr, usa, txtTransportes, grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
+  window.Calc = { enTramos, trs, principalTr, usa, txtTransportes, grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
   window.Informes = { resumen: informeResumen, detallado: informeDetallado, agente: informeAgente, equipaje: informeEquipaje, html: reportHtml };
 })();

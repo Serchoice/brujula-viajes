@@ -553,6 +553,31 @@ ipcMain.handle('clipboard:write', (_e, t) => { clipboard.writeText(t); return tr
 ipcMain.handle('http:json', (_e, url) => httpGet(url, { json: true }));
 ipcMain.handle('osm:overpass', (_e, q) => overpass(q));
 ipcMain.handle('serp:search', (_e, p) => serpSearch(p));
+// ---------- Vuelos: Google Flights sin clave (ventana oculta)
+const VW = require('./vuelos-web');
+async function unaBusquedaVuelos(b) {
+  const url = VW.urlVuelos(b); const win = await ventanaOculta(url);
+  try {
+    await esperar(1500);
+    for (let k = 0; k < 4; k++) { // consentimiento de Google
+      const u = win.isDestroyed() ? '' : win.webContents.getURL();
+      if (/consent\./.test(u)) { await jsEn(win, VW.CLIC_CONSENT); await esperar(2500); if (!/consent\./.test(win.webContents.getURL())) break; } else break;
+    }
+    if (/consent\./.test(win.isDestroyed() ? '' : win.webContents.getURL())) { win.loadURL(url).catch(() => {}); await esperar(2000); }
+    const ok = await hasta(win, `[...document.querySelectorAll('li [aria-label*="euros"], li[aria-label*="euros"]')].length > 0`, 30000, 700);
+    if (!ok) return { b, url, lista: [], tendencia: '' };
+    await esperar(1200);
+    const lista = (await jsEn(win, VW.EXTRAE)) || []; const tendencia = (await jsEn(win, VW.TENDENCIA)) || '';
+    return { b, url, lista, tendencia };
+  } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+async function buscarVuelosWeb(q) {
+  const bs = (q.busquedas || []).slice(0, 14), out = []; let i = 0;
+  const trabajador = async () => { while (i < bs.length) { const b = bs[i++]; try { out.push(await unaBusquedaVuelos(b)); } catch (e) { out.push({ b, url: VW.urlVuelos(b), lista: [], error: String(e.message || e) }); } } };
+  await Promise.all([trabajador(), trabajador(), trabajador()]);
+  return out;
+}
+ipcMain.handle('vuelos:web', (_e, q) => buscarVuelosWeb(q || {}));
 ipcMain.handle('aloj:web', (_e, q) => buscarAlojWeb(q || {}));
 ipcMain.handle('web:buscar', (_e, q, anio) => buscarLibre(q, anio));
 ipcMain.handle('carta:buscar', (_e, q) => buscarCarta(q || {}));

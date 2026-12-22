@@ -31,7 +31,7 @@ async function calcularAeropuertos(v) {
 }
 // Rellena los códigos vacíos con el aeropuerto más adecuado
 async function autoCodigos(v) {
-  if (v.transporte !== 'avion') return;
+  if (v.transporte !== 'avion' || Calc.enTramos(v)) return;
   try {
     const ap = await calcularAeropuertos(v); v.aeropuertos = ap;
     // Si el código elegido no está entre los aeropuertos cercanos (p. ej. se cambió el destino), se sustituye por el más adecuado
@@ -49,6 +49,8 @@ function panelAeropuertos(v) {
   return `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><h3 style="margin-top:0">🛫 Aeropuertos</h3>
     <div class="sub">Salida: <b>${o ? o.iata + ' · ' + esc(o.nombre) : 'sin elegir'}</b> · Llegada: <b>${d ? d.iata + ' · ' + esc(d.nombre) : 'sin elegir'}</b></div>${textoVuelo(v) ? `<div style="margin-top:6px;color:var(--ambar)">${esc(textoVuelo(v))}</div>` : ''}</div>
     <button class="btn sec" data-act="buscarAeropuertos">📍 ${ap ? 'Recalcular' : 'Buscar'} aeropuertos cercanos</button></div>
+    <div class="form" style="grid-template-columns:1fr 1fr auto;margin-top:12px" id="fAeroManual"><div class="campo"><label class="titulo">¿Otro aeropuerto de salida? Código o ciudad</label><input type="text" name="mO" list="dlAeroM" placeholder="MAD, Madrid…" value="${esc(v.iataOrigen || '')}" style="text-transform:uppercase"></div><div class="campo"><label class="titulo">¿Otro aeropuerto de llegada? Código o ciudad</label><input type="text" name="mD" list="dlAeroM" placeholder="ZRH, Zúrich…" value="${esc(v.iataDestino || '')}" style="text-transform:uppercase"></div><div class="campo"><label class="titulo">&nbsp;</label><button class="btn" data-act="aeroManual">✔ Usar estos</button></div></div>
+    <datalist id="dlAeroM">${(window.AEROPUERTOS || []).filter(a => a[6] === 'L').map(a => `<option value="${a[0]}" label="${esc((a[2] || '') + ' · ' + a[1] + ' (' + a[3] + ')')}"></option>`).join('')}</datalist>
     ${ap ? `<h3>Cerca de ${esc(v.origen || 'tu origen')}</h3>${chipsAeropuertos(ap.origen, v.iataOrigen, 'origen')}<h3>Cerca de ${esc((v.destinos || [])[0] || 'tu destino')}</h3>${chipsAeropuertos(ap.destino, v.iataDestino, 'destino')}
     <p class="sub" style="font-size:12px">Elige otro aeropuerto si te conviene: a veces uno más lejano tiene vuelos más baratos. Las búsquedas usarán los que marques.</p>` : ''}</div>`;
 }
@@ -60,6 +62,13 @@ ACT.buscarAeropuertos = async el => {
   catch (e) { toast('⚠️ ' + esc(errMsg(e))); }
   render();
 };
+ACT.aeroManual = async () => {
+  const v = viaje(), f = $('#fAeroManual'), o = f.querySelector('[name=mO]').value, d = f.querySelector('[name=mD]').value;
+  const co = o.trim() ? Tramos.resolverIata(o) : v.iataOrigen, cd = d.trim() ? Tramos.resolverIata(d) : v.iataDestino;
+  if (o.trim() && !co) return toast('⚠️ No reconozco el aeropuerto de salida «' + o + '». Prueba con el código de 3 letras (p. ej. MAD).');
+  if (d.trim() && !cd) return toast('⚠️ No reconozco el aeropuerto de llegada «' + d + '». Prueba con el código de 3 letras (p. ej. ZRH).');
+  v.iataOrigen = co || ''; v.iataDestino = cd || ''; v.trasladosCalc = null; await guardar(); render(); toast('✈️ Aeropuertos: ' + v.iataOrigen + ' → ' + v.iataDestino);
+};
 ACT.elegirAeropuerto = async el => {
   const v = S.vista === 'editar' ? S.borrador : viaje();
   if (S.vista === 'editar' && typeof leerForm === 'function') leerForm(); // eslint-disable-line no-undef
@@ -70,6 +79,7 @@ ACT.elegirAeropuerto = async el => {
 
 // ---------------- Coche de alquiler automático
 async function puntoRecogida(v) {
+  if (Calc.enTramos(v)) { const a = Tramos.alquilerInfo(v); if (a) { if (a.pto) return { ...a.pto, etiqueta: 'aeropuerto ' + a.pto.iata }; return { ...(await geocode(a.de, '')), etiqueta: a.de }; } }
   if (v.transporte === 'avion' && v.alquilerLugar !== 'origen') { const a = aeropuerto(v.iataDestino); if (a) return { ...a, etiqueta: 'aeropuerto ' + a.iata }; }
   const lugar = v.alquilerLugar === 'origen' ? v.origen : destActual(v);
   if (!lugar) throw new Error('Indica origen y destino en el cuestionario.');
@@ -77,7 +87,8 @@ async function puntoRecogida(v) {
 }
 async function autoCoche(v) {
   const c = await puntoRecogida(v);
-  const kayak = `https://www.kayak.es/cars/${encodeURIComponent(c.etiqueta.startsWith('aeropuerto') ? c.iata : c.etiqueta)}/${v.ida || ''}/${v.vuelta || ''}?sort=price_a`;
+  const al = Calc.enTramos(v) ? Tramos.alquilerInfo(v) : null, fIda = al ? al.ida : v.ida, fVuelta = al ? al.vuelta : v.vuelta;
+  const kayak = `https://www.kayak.es/cars/${encodeURIComponent(c.etiqueta.startsWith('aeropuerto') ? c.iata : c.etiqueta)}/${fIda || ''}/${fVuelta || ''}?sort=price_a`;
   let items;
   if (tieneClave()) {
     const j = await bridge.serp({ engine: 'google_maps', type: 'search', q: 'alquiler de coches' + (v.vehiculoTipo ? ' ' + v.vehiculoTipo : ''), ll: `@${c.lat},${c.lon},13z` });
@@ -89,7 +100,7 @@ async function autoCoche(v) {
         lineas: ['A ' + dist.toFixed(1) + ' km de ' + c.etiqueta, t.opening_hours ? 'Horario: ' + t.opening_hours : '', t.phone ? '📞 ' + t.phone : '', dir ? '📍 ' + dir : ''] }; }).filter(i => i.nombre).sort((a, b) => a.dist - b.dist);
   }
   items.forEach(i => { i.precioTxt = 'Precio total con tasas: pulsa “Comparar precios”'; i.comparar = kayak; i.notas = [i.notas, 'Recogida cerca de ' + c.etiqueta, v.vehiculoTipo ? 'Tipo: ' + v.vehiculoTipo : ''].filter(Boolean).join(' · '); });
-  return { items: items.slice(0, 30), fuente: tieneClave() ? 'Google Maps' : 'OpenStreetMap', nota: 'agencias cerca de ' + c.etiqueta + (v.ida ? ' · fechas ' + Calc.fecha(v.ida) + ' – ' + Calc.fecha(v.vuelta) : ''), comparar: kayak };
+  return { items: items.slice(0, 30), fuente: tieneClave() ? 'Google Maps' : 'OpenStreetMap', nota: 'agencias cerca de ' + c.etiqueta + (fIda ? ' · fechas ' + Calc.fecha(fIda) + ' – ' + Calc.fecha(fVuelta) : ''), comparar: kayak };
 }
 
 // ---------------- Traslados

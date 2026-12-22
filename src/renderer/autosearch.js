@@ -38,14 +38,15 @@ function panelAuto(tab) {
       <div class="sub" style="font-size:12px;margin:10px 0 4px">O busca por tipo (filtros):</div>
       <div class="chips" id="autoCats" style="margin:0 0 10px">${Object.entries(ACT_CATS).map(([k, [l]]) => `<label class="chip"><input type="checkbox" value="${k}" ${sel.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div>`;
   }
+  if (tab === 'vuelos') extra = VuelosWeb.panelOpciones(v);
   const nota = { coche: tieneClave() ? 'Busca en Google Maps agencias de alquiler en el punto de recogida (aeropuerto, estación o ciudad) con valoración, teléfono y dirección, y compara el precio total con tasas y seguros.' : 'Sin clave: busca agencias de alquiler cercanas en OpenStreetMap y compara precios totales en un clic.', alojamiento: tieneClave() ? 'Busca en Google Hoteles con tus fechas, personas, tipos de alojamiento, precio y servicios.' : 'Sin clave: busca alojamientos cercanos con teléfono y web en OpenStreetMap (sin precios).',
-    vuelos: 'Busca en Google Flights las opciones más baratas para tus fechas, con horarios y escalas.',
+    vuelos: 'Busca en Google Flights los vuelos más baratos para tus fechas y tu grupo (también días cercanos y otros aeropuertos), marca los chollos y te deja compararlos en otras webs.',
     actividades: tieneClave() ? 'Busca en Google Maps lugares, tours y espectáculos con valoración, precio, teléfono y dirección.' : 'Sin clave: busca museos, atracciones y escape rooms cercanos en OpenStreetMap.',
     comida: 'Busca primero en Tripadvisor (valoraciones de viajeros) y lo completa con Google Maps: rango de precios, teléfono, dirección y distancia.' }[tab];
   return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
     <div><h3 style="margin-top:0">🤖 Búscalo por mí</h3><div class="sub">${nota} Tú decides: aprueba las que te gusten y se añaden a tu viaje.</div></div>
     <button class="btn" data-act="autoBuscar" data-tab="${tab}">🔍 Buscar ${txt}</button></div>${extra}
-    ${tab === 'vuelos' && !tieneClave() ? avisoClave('vuelos') : ''}${tab === 'comida' && !tieneClave() ? avisoClave('restaurantes con precios') : ''}
+    ${tab === 'comida' && !tieneClave() ? avisoClave('restaurantes con precios') : ''}
     <div id="autoRes">${r ? pintarAuto(tab, r) : ''}</div></div>`;
 }
 
@@ -233,13 +234,14 @@ function pintarAuto(tab, r) {
   let vis = r.items.filter(i => !i.descartado);
   if (tab === 'alojamiento') vis = aplicarFiltroAloj(vis);
   const alt = tab === 'alojamiento' ? pintarAlternativas(r) : '';
+  const extraH = r.extraHtml || '';
   if (!vis.length) return alt + `<p class="sub">No hay opciones${r.items.length ? ' con estos filtros' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
   if (!vis.length) return `<p class="sub">No se han encontrado opciones${r.items.length ? ' (has descartado todas)' : ''}. Prueba a cambiar fechas, destino o filtros.</p>`;
   if (tab === 'alojamiento') return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} alojamientos · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
     ${enlacesOtrasWebs(viaje())}
     <div class="aloj-lista">${vis.map(i => tarjetaAloj(i, viaje())).join('')}</div>
     <p class="sub" style="font-size:12px;margin-top:10px">Precios de Google Hoteles para tus fechas y tu grupo; la nota es sobre 10 (Google o Tripadvisor). “Aprobar para decidir luego” lo guarda como opción; “Elegir” lo marca como tu elección para el presupuesto.</p>`;
-  return alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} opciones · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
+  return extraH + alt + `<p class="sub" style="margin:12px 0 8px">${vis.length} opciones · ${esc(r.fuente)}${r.nota ? ' · ' + esc(r.nota) : ''}</p>
     <div class="tarjetas">${vis.map(i => `<div class="tarjeta chollo">${i.img ? `<img src="${esc(i.img)}" alt="" loading="lazy">` : ''}${i.cat === 'alojamiento' ? `<div class="ubic" style="font-size:13px;color:var(--ambar);margin:2px 0 6px">📍 ${i.localidad ? esc(i.localidad) : i.localidad === '' ? 'Localidad sin datos' : '<span class="cargando"></span> localizando…'}${i.dist != null ? ' · a ' + (i.dist < 1 ? Math.round(i.dist * 1000) + ' m' : i.dist.toFixed(1) + ' km') + ' de ' + esc(destActual(viaje()).split(',')[0]) : ''}${tab === 'alojamiento' ? ' · ' + TIPO_UNO[tipoDe(i)] : ''}</div>` : ''}
       <h3 style="font-size:15px;margin-bottom:4px">${esc(i.nombre)}</h3>
       ${i.precio != null ? `<div class="precio">${Calc.eur(i.precio)} <span class="sub" style="font-size:12px;font-weight:400">${esc(i.precioTxt || '')}</span></div>` : (i.precioTxt ? `<div class="precio" style="font-size:16px">${esc(i.precioTxt)}</div>` : (i.sinPrecio ? '' : '<div class="sub">Precio no disponible: consúltalo</div>'))}
@@ -262,7 +264,8 @@ ACT.autoBuscar = async el => {
     if (S.actModo === 'texto' && !v.autoActTexto) return toast('✍️ Escribe primero qué quieres buscar');
     await guardar();
   }
-  if ((tab === 'vuelos' || tab === 'comida' || tab.startsWith('inv')) && !tieneClave()) return toast('🔑 Añade la clave de SerpApi en Ajustes');
+  if (tab === 'vuelos') { VuelosWeb.leerOpc(v); await guardar(); }
+  if ((tab === 'comida' || tab.startsWith('inv')) && !tieneClave()) return toast('🔑 Añade la clave de SerpApi en Ajustes');
   if (tab === 'comida' && document.getElementById('fCom')) { v.prefComida = FormsExtra.leerComida(document.getElementById('fCom'), v.prefComida); await guardar(); }
   if (tab === 'invNat' && document.getElementById('fNat')) { v.prefNaturaleza = FormsExtra.leerNaturaleza(document.getElementById('fNat'), v.prefNaturaleza, true); await guardar(); }
   el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…' + (tab === 'alojamiento' ? '<br><span class="sub">Leyendo OpenStreetMap, Booking, Airbnb y Trivago a la vez: puede tardar hasta un minuto.</span>' : '') + '</p>';
@@ -465,6 +468,7 @@ async function completarUbicacion(r, v, dest) {
 
 // ---------- Vuelos
 async function autoVuelos(v) {
+  if (!tieneClave()) return VuelosWeb.autoVuelosWeb(v);
   if (!v.iataOrigen || !v.iataDestino) { await autoCodigos(v); await guardar(); }
   const o = ProvUtil.iata(v.iataOrigen, v.origen), d = ProvUtil.iata(v.iataDestino, destActual(v));
   if (!o || !d) throw new Error('No encontré aeropuertos cerca del origen o del destino. Elígelos en el panel “Aeropuertos” de esta pestaña.');
