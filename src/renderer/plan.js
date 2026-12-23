@@ -271,7 +271,8 @@ async function asegurarCombustible(v) {
     v.combustible = v.combustible || {};
     if (!+v.combustible.consumo) { v.combustible.consumo = +(DB.ajustes || {}).consumo || 8; cambio = true; }
     if (!v.combustible.tipo) { v.combustible.tipo = (DB.ajustes || {}).combustible || 'gasolina95'; cambio = true; }
-    if (!v.ruta || !v.ruta.totalKm) {
+    if (Calc.enTramos(v)) { if (!v.ruta || !v.ruta.totalKm || !v.ruta.soloCoche) { await Tramos.calcularRuta(v); cambio = true; } }
+    else if (!v.ruta || !v.ruta.totalKm) {
       const puntos = [v.origen, ...(v.destinos || [])].filter(Boolean);
       if (puntos.length >= 2) {
         if (v.idaYVuelta) puntos.push(v.origen);
