@@ -52,12 +52,14 @@ async function geocode(texto, region) {
   if (cache[k]) return cache[k];
   const nom = async cc => { try { return await bridge.getJson('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=es' + (cc ? '&countrycodes=' + cc : '') + '&q=' + encodeURIComponent(texto)); } catch { return null; } };
   let r = await nom(region);
+  const sinT = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if ((!r || !r.length) && sinT !== texto) { const t0 = texto; texto = sinT; r = await nom(region); texto = t0; }
   let g = null;
   if (r && r.length) g = { lat: +r[0].lat, lon: +r[0].lon, nombre: r[0].display_name };
   if (!g) {
     // Respaldo: Open-Meteo, filtrando por país y quedándonos con el más poblado
     try {
-      const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es' + (region ? '&countryCode=' + region.toUpperCase() : '') + '&name=' + encodeURIComponent(texto.split(',')[0].trim()));
+      const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es' + (region ? '&countryCode=' + region.toUpperCase() : '') + '&name=' + encodeURIComponent(sinT.split(',')[0].trim()));
       let lst = (j.results || []).filter(x => !region || x.country_code === region.toUpperCase());
       const pref = texto.split(',').slice(1).map(x => x.trim().toLowerCase()).filter(Boolean);
       if (pref.length) { const m = lst.filter(x => pref.some(p => [x.admin1, x.admin2, x.country].filter(Boolean).some(a => a.toLowerCase().includes(p)))); if (m.length) lst = m; }

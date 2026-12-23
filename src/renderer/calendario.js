@@ -48,16 +48,28 @@
 
   // ---------- Autocompletado de localidades
   const cache = {}; let timer = null, n = 0;
+  const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ł/g, 'l');
+  async function buscarOM(q, cc) {
+    try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es&format=json' + (cc ? '&countryCode=' + cc : '') + '&name=' + encodeURIComponent(q)); return j.results || []; } catch { return []; }
+  }
+  // Busca por el nombre tal cual y también sin tildes ni diéresis (Zurich = Zürich = Zúrich), en todo el mundo; en viajes nacionales salen primero los de España
   async function sugerir(q, nacional) {
     const k = (nacional ? 'es|' : '*|') + q.toLowerCase();
     if (cache[k]) return cache[k];
-    const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es&format=json' + (nacional ? '&countryCode=ES' : '') + '&name=' + encodeURIComponent(q));
+    const q2 = sinTildes(q), variantes = [q]; if (q2 !== q) variantes.push(q2);
+    const tandas = await Promise.all(variantes.flatMap(x => [buscarOM(x, ''), ...(nacional ? [buscarOM(x, 'ES')] : [])]));
+    const todos = [], ids = new Set();
+    tandas.flat().forEach(r => { const id = r.id || (r.name + r.latitude); if (!ids.has(id)) { ids.add(id); todos.push(r); } });
+    // Si aun así no sale nada, se prueba con el principio de la palabra (por si falta o sobra alguna letra)
+    if (!todos.length && q2.length > 4) (await buscarOM(q2.slice(0, Math.max(3, q2.length - 2)), '')).forEach(r => todos.push(r));
+    const n2 = sinTildes(q).toLowerCase();
+    const punt = r => (nacional && r.country_code === 'ES' ? 1e9 : 0) + (sinTildes(r.name).toLowerCase().startsWith(n2) ? 5e8 : 0) + (r.population || 0);
     const vistos = new Set(), out = [];
-    (j.results || []).sort((a, b) => (b.population || 0) - (a.population || 0)).forEach(r => {
+    todos.sort((a, b) => punt(b) - punt(a)).forEach(r => {
       const etq = r.country_code === 'ES' ? [r.name, r.admin2 || r.admin1].filter(Boolean).join(', ') : [r.name, r.admin1, r.country].filter(Boolean).join(', ');
       if (!vistos.has(etq)) { vistos.add(etq); out.push(etq); }
     });
-    return (cache[k] = out);
+    return (cache[k] = out.slice(0, 12));
   }
   document.addEventListener('input', e => {
     const i = e.target; if (!i || !i.matches || !i.matches('input[data-ac]')) return;
