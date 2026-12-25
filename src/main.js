@@ -351,10 +351,45 @@ async function webTrivago(q) {
   const win = await ventanaOculta(`https://www.trivago.es/es-ES/srl?search=200-${id};${dr};${rc}`);
   try { if (!await hasta(win, `document.querySelectorAll('[data-testid="accommodation-list-element"]').length > 0`, 30000)) return []; await esperar(1500); return await recoger(win, EXTRACT.TRIVAGO, { max: 90, vueltas: 20 }); } finally { if (!win.isDestroyed()) win.destroy(); }
 }
+const quehotelesIds = {};
+async function idQuehoteles(destino) {
+  const k = destino.toLowerCase(); if (quehotelesIds[k]) return quehotelesIds[k];
+  const nombre = destino.split(',')[0].trim();
+  const probar = async term => { const t = await httpGet('https://www.quehoteles.com/buscar.php?term=' + encodeURIComponent(term) + '&l=SPA&j=1&callback=', { timeoutMs: 12000, headers: { 'User-Agent': chromeUA(), Accept: 'application/json,text/plain,*/*' } }); try { return JSON.parse(t); } catch { return []; } };
+  let lst = await probar(destino).catch(() => []); if (!lst.length && nombre !== destino) lst = await probar(nombre).catch(() => []);
+  const z = lst.filter(x => /^Z_\d+$/.test(x.id || ''));
+  if (!z.length) return null;
+  const pais = (destino.split(',')[1] || '').trim().toLowerCase();
+  const x = (pais && z.find(y => String(y.pais || '').toLowerCase().includes(pais))) || z[0]; // el primero es el de más hoteles
+  return (quehotelesIds[k] = { id: x.id.slice(2), texto: x.value });
+}
+async function webQuehoteles(q) {
+  const z = await idQuehoteles(q.destino); if (!z) return [];
+  const dmy = f => f.split('-').reverse().join('/');
+  const H = Math.max(1, Math.min(5, q.habitaciones || 1)), A = Math.max(1, Math.min(8, Math.ceil(q.adultos / H))), N = Math.min(3, Math.ceil((q.ninos || 0) / H));
+  const edades = (q.edades || []).slice(0, N * H); const ed = Array.from({ length: 29 }, (_, i) => edades[i] != null ? edades[i] : '').join(':');
+  const url = `https://www.quehoteles.com/resultados.php?IDZ=${z.id}&IDE=&txtdestino=${encodeURIComponent(z.texto)}&txtdestino_id=Z_${z.id}&H=${H}&O=${A}A${N}N&FECHA1=${dmy(q.ida)}&FECHA2=${dmy(q.vuelta)}&edadesninos=${ed}&BUSCAR=1&fr=1`;
+  const win = await ventanaOculta(url);
+  try {
+    if (!await hasta(win, `document.querySelectorAll('.result-box-hotel').length > 0`, 35000)) return [];
+    await esperar(1500);
+    const todos = new Map(); const sumar = lst => (lst || []).forEach(x => { if (x.url && !todos.has(x.url)) todos.set(x.url, x); });
+    sumar(await jsEn(win, EXTRACT.QUEHOTELES));
+    const primero = await jsEn(win, `(document.querySelector('.result-box-hotel h2') || {}).innerText || ''`);
+    for (let pag = 2; pag <= 3; pag++) { // páginas siguientes (20 por página)
+      if (!await jsEn(win, `!!document.querySelector('a[onclick="cambiarPagina(${pag});"]')`)) break;
+      await jsEn(win, `cambiarPagina(${pag})`);
+      const antes = await jsEn(win, `(document.querySelector('.result-box-hotel h2') || {}).innerText || ''`);
+      if (!await hasta(win, `(document.querySelector('.result-box-hotel h2') || {}).innerText !== ${JSON.stringify(primero)} && document.querySelectorAll('.result-box-hotel').length > 0`, 15000)) break;
+      await esperar(1000); sumar(await jsEn(win, EXTRACT.QUEHOTELES)); void antes;
+    }
+    return [...todos.values()];
+  } finally { if (!win.isDestroyed()) win.destroy(); }
+}
 // q = { destino, ida, vuelta, adultos, ninos, edades, habitaciones, sitios }
 async function buscarAlojWeb(q) {
   if (!q.destino || !q.ida || !q.vuelta) return [];
-  const SIT = { booking: webBooking, airbnb: webAirbnb, trivago: webTrivago };
+  const SIT = { booking: webBooking, airbnb: webAirbnb, trivago: webTrivago, quehoteles: webQuehoteles };
   return Promise.all((q.sitios || Object.keys(SIT)).filter(k => SIT[k]).map(async k => {
     try { const items = await Promise.race([SIT[k](q), esperar(110000).then(() => { throw new Error('tardó demasiado'); })]); return { sitio: k, items: items || [] }; }
     catch (e) { return { sitio: k, items: [], error: String(e && e.message || e) }; }

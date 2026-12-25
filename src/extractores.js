@@ -41,4 +41,14 @@ const TRIVAGO = `(() => { ${COMUN}
       localidad: '', distTxt: dl ? dl.innerText.trim() : '', dist: dl ? dist(dl.innerText) : null, tipo: '', estrellas: (/(\\d) Estrellas?/.exec(txt) || [])[1] ? +(/(\\d) Estrellas?/.exec(txt) || [])[1] : 0,
       extra: [prov ? 'Mejor precio en ' + prov.innerText.trim() : '', /Desayuno incluido/i.test(txt) ? 'Desayuno incluido' : '', /Cancelación gratuita/i.test(txt) ? 'Cancelación gratuita' : ''].filter(Boolean).join(' · ') };
   }).filter(x => x.nombre); })()`;
-module.exports = { AIRBNB, BOOKING, TRIVAGO };
+const QUEHOTELES = `(() => { ${COMUN}
+  return [...document.querySelectorAll('.result-box-hotel')].map(e => {
+    const a = e.querySelector('.hotel-card__info a[href*="hotelesdetalles"]'), h = e.querySelector('.hotel-card__info h2');
+    const precios = [...e.querySelectorAll('.precio-habitacion')].map(p => num((p.innerText || '').split('\\n')[0])).filter(x => x), total = precios.length ? Math.min(...precios) : null;
+    if (!a || !total) return null;
+    const dir = e.querySelector('.address-hotel .hidden-xs'), loc = e.querySelector('.address-hotel .visible-xs'), img = e.querySelector('.img-hotel img');
+    const txt = e.innerText, desayuno = /Alojamiento y desayuno|Desayuno/i.test(txt), tags = [...e.querySelectorAll('.tags-hotel li')].map(x => x.innerText.trim()).filter(Boolean);
+    return { nombre: h ? h.innerText.trim() : (a.title || ''), url: a.href, img: img ? img.src : '', nota: 0, reviews: 0, total, noche: null, localidad: loc ? loc.innerText.trim() : '', distTxt: '', dist: null, tipo: '',
+      estrellas: e.querySelectorAll('.categoria-nodisp .fa-star').length, ubic: dir ? dir.innerText.trim() : '', extra: ['Desde ' + total.toLocaleString('es-ES') + ' € el total' , /Aparcamiento/i.test(txt) ? 'Aparcamiento' : '', /Cancelaci[oó]n gratu/i.test(txt) ? 'Cancelación gratuita' : '', ...tags.slice(0, 3)].filter(Boolean).join(' · ') };
+  }).filter(Boolean); })()`;
+module.exports = { AIRBNB, BOOKING, TRIVAGO, QUEHOTELES };

@@ -40,9 +40,9 @@ const Cupones = (() => {
   const RX_FECHA = '(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{1,2}(?:\\s+de)?\\s+[a-záéíóú]{3,10}\\.?(?:,?\\s+(?:de\\s+)?\\d{4})?|[a-záéíóú]{3,10}(?:\\s+de)?\\s+\\d{4}|20\\d\\d-\\d\\d-\\d\\d)';
   const RX_CADUCA = new RegExp('(?:v[aá]lid[oa]s?|vigentes?|disponibles?|caduca|caducidad|expira|vence|finaliza|termina|hasta(?: el)?|valid until|expires?|ends?)\\s*(?:hasta|el|on|:)?\\s*(?:el\\s+)?' + RX_FECHA, 'i');
   const RX_PUBLI = new RegExp('(?:publicado|actualizado|fecha|posted|updated|escrito)(?:\\s+(?:el|on|en))?\\s*:?\\s*' + RX_FECHA, 'i');
-  const RX_CLAVE = /(c[oó]digos?(?:\s+(?:promocional|promo|de descuento|descuento|cup[oó]n))?|cup[oó]n(?:es)?(?:\s+de descuento)?|promo\s?code|coupon(?:\s+code)?|discount code|voucher|usa(?:ndo)?\s+el\s+c[oó]digo|introduce|introduciendo|con el c[oó]digo)/gi;
+  const RX_CLAVE = /(c[oó]digos?(?:\s+(?:promocional|promo|de descuento|descuento|cup[oó]n))?|cup[oó]n(?:es)?(?:\s+de descuento)?|promo\s?code|coupon(?:\s+code)?|discount code|voucher|(?:usa(?:ndo)?|aplica(?:ndo)?|introduce|introduciendo|mete|metiendo|pon(?:iendo)?|canjea(?:ndo)?)\s+(?:el|mi|nuestro|este)\s+c[oó]digo|con\s+(?:el|mi|nuestro)\s+c[oó]digo|mi\s+c[oó]digo|c[oó]digo\s+de\s+(?:descuento\s+)?(?:de\s+)?(?:@\w+|[A-Z]{4,}))/gi;
   const RX_CLAVE2 = new RegExp(RX_CLAVE.source, 'gi');
-  const RX_DESC = /(\d{1,2}(?:[.,]\d)?\s?%(?:\s+de)?\s*(?:descuento|dto\.?|off|menos|rebaja)?|\d{1,4}\s?€\s+(?:de\s+)?(?:descuento|dto\.?|menos|gratis|de regalo)|2\s?x\s?1|3\s?x\s?2|entrada gratuita|gratis|noche gratis|desayuno (?:gratis|incluido|de regalo))/i;
+  const RX_DESC = /(\d{1,2}(?:[.,]\d)?\s?%(?:\s+de)?\s*(?:descuento|dto\.?|off|menos|rebaja)?|\d{1,4}\s?€\s+(?:de\s+)?(?:descuento|dto\.?|menos|gratis|de regalo)|\d{1,2}(?:[.,]\d)?\s?%\s+(?:extra|adicional|m[aá]s|de descuento extra)|2\s?x\s?1|3\s?x\s?2|entrada gratuita|gratis|noche gratis|desayuno (?:gratis|incluido|de regalo))/i;
 
   // Busca códigos y promociones en un texto
   function extraer(texto, ref) {
@@ -116,6 +116,11 @@ const Cupones = (() => {
         q.push({ cat: 'general', q: `${n} ("tarjeta turística" OR "city card" OR "bono turístico" OR "pase turístico" OR "bono descuento") ${new Date().getFullYear()}` });
       }
     }
+    // Lo aprendido de creadores de viajes (p. ej. TikTok): códigos propios de cada creador en webs de reservas
+    const n0 = d0 ? `"${d0.split(',')[0].trim()}"` : '';
+    for (const c of ((window.Conocidos && Conocidos.codigos()) || [])) q.push({ cat: 'alojamiento', creadores: true, q: `"${c.sitio.replace(/\.com$/i, '')}" código descuento ${n0}`.trim() });
+    q.push({ cat: 'alojamiento', creadores: true, q: `${n0} "con mi código" OR "usa el código" OR "código descuento" alojamiento reservado (site:tiktok.com OR site:instagram.com OR site:youtube.com)`.trim() });
+    q.push({ cat: 'general', creadores: true, q: `viajeros tiktok "código" "% de descuento" extra reservar hoteles apartamentos ${n0} ${new Date().getFullYear()}`.replace(/\s+/g, ' ') });
     const tema = window.Temas && window.Temas.tema ? window.Temas.tema(v) : null;
     if (tema && d0) q.push({ cat: 'actividades', q: `${tema.nombre || ''} "${d0.split(',')[0]}" (código descuento OR cupón OR 2x1)`.replace(/\s+/g, ' ') });
     // Lo que ya has elegido en tu viaje: cupones del propio establecimiento
@@ -208,6 +213,17 @@ const Cupones = (() => {
       ${guardado ? `<button class="btn borde peq" data-act="cupQuitar" data-i="${i}">Quitar</button>` : `<button class="btn peq" data-act="cupGuardar" data-i="${i}">📌 Guardar en mi viaje</button>`}</div></div>`;
   }
 
+  function conocidosHtml(v) {
+    const cods = Conocidos.codigos(), alo = Conocidos.alojamientos(v);
+    return `<div class="panel"><h3 style="margin-top:0">🎬 Pistas de creadores de viajes</h3>
+      <div class="sub" style="margin-bottom:8px">Ejemplos que han enseñado creadores en TikTok y similares. Son afirmaciones de terceros: no están comprobadas ni sé si siguen vigentes. La búsqueda de abajo usa estos ejemplos para encontrar más códigos parecidos.</div>
+      <div class="tarjetas">${cods.map(c => `<div class="tarjeta cupon dudoso"><div class="cupon-cod"><code>${esc(c.codigo)}</code> <button class="btn sec peq" data-act="cupCopiar" data-cod="${esc(c.codigo)}">📋 Copiar</button> <span class="precio" style="font-size:16px">${esc(c.descuento)}</span></div>
+        <div class="sub">En <b>${esc(c.sitio)}</b> · ${esc(c.creador)} · visto ${esc(c.visto)}</div><div class="meta" style="margin:6px 0">${esc(c.nota)}</div>
+        <div class="acciones"><button class="btn sec peq" data-act="abrir" data-url="${esc(c.url)}" data-titulo="${esc(c.sitio)}">🔗 Abrir ${esc(c.sitio)}</button></div></div>`).join('')}
+      ${alo.map(a => `<div class="tarjeta"><div class="sub" style="font-size:12px">🏨 Alojamiento de un creador · ${esc(a.zona)}</div><div style="font-weight:700;margin:4px 0">${esc(a.nombre)}</div>
+        <div class="meta">${esc(a.detalle)}</div><div class="precio" style="font-size:16px;margin:6px 0">≈ ${a.precioNoche} €/noche <span class="sub" style="font-size:12px">(según el creador)</span></div>
+        <div class="sub" style="font-size:12px">Reservado en ${esc(a.reservadoEn)} con el código <b>${esc(a.codigo)}</b> · ${esc(a.creador)}</div><div class="meta" style="margin-top:6px">${esc(a.nota)}</div></div>`).join('')}</div></div>`;
+  }
   function tab(v) {
     const r = v.cupones, g = v.cuponesGuardados || [];
     const dest = (v.destinos || []).filter(Boolean).join(', ');
@@ -218,6 +234,7 @@ const Cupones = (() => {
       ${tieneClave() ? `<div class="chips" style="margin-top:8px"><label class="chip"><input type="checkbox" data-act="cupSerp" ${v.cuponesSerp ? 'checked' : ''}>Usar también SerpApi (mejores resultados, pero gasta 8-14 consultas por búsqueda)</label></div>` : ''}
       <div class="sub" style="font-size:12px;margin-top:6px">${usaSerp(v) ? 'Con SerpApi: cada búsqueda gasta entre 8 y 14 consultas de tu cuota.' : 'Búsqueda gratuita con Bing y DuckDuckGo: no gasta consultas de SerpApi. Los resultados pueden ser algo menos completos que con Google.'} Incluye cupones del alojamiento, actividades y restaurantes que ya has elegido en el viaje.</div>
       <div id="cupEstado"></div></div>
+      ${conocidosHtml(v)}
       ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}
       ${r ? `<div class="panel"><h3 style="margin-top:0">Resumen</h3><p style="line-height:1.6">${resumen(r)}</p>
         <div class="sub" style="font-size:12px">Búsqueda del ${new Date(r.fecha).toLocaleString('es-ES')} · ${r.busquedas} consultas · ${esc(r.destino)}</div>

@@ -268,7 +268,7 @@ ACT.autoBuscar = async el => {
   if ((tab === 'comida' || tab.startsWith('inv')) && !tieneClave()) return toast('🔑 Añade la clave de SerpApi en Ajustes');
   if (tab === 'comida' && document.getElementById('fCom')) { v.prefComida = FormsExtra.leerComida(document.getElementById('fCom'), v.prefComida); await guardar(); }
   if (tab === 'invNat' && document.getElementById('fNat')) { v.prefNaturaleza = FormsExtra.leerNaturaleza(document.getElementById('fNat'), v.prefNaturaleza, true); await guardar(); }
-  el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…' + (tab === 'alojamiento' ? '<br><span class="sub">Leyendo OpenStreetMap, Booking, Airbnb y Trivago a la vez: puede tardar hasta un minuto.</span>' : '') + '</p>';
+  el.disabled = true; $('#autoRes').innerHTML = '<p><span class="cargando"></span> Buscando opciones para ti…' + (tab === 'alojamiento' ? '<br><span class="sub">Leyendo OpenStreetMap, Booking, Airbnb, Trivago y Quehoteles a la vez: puede tardar hasta un minuto.</span>' : '') + '</p>';
   try { AUTO[key] = await ({ coche: autoCoche, alojamiento: x => autoAloj(Calc.vParada(x, S.destSel || 0)), vuelos: autoVuelos, actividades: autoAct, comida: autoComida, invNat: x => autoInvestigar(x, 'invNat'), invTema: x => autoInvestigar(x, 'invTema') }[tab])(v); }
   catch (e) { AUTO[key] = { error: errMsg(e) === 'SIN_CLAVE' ? 'Falta la clave de SerpApi (Ajustes).' : errMsg(e) }; }
   el.disabled = false; if (autoKey(tab) === key) repintar(tab);
@@ -396,7 +396,7 @@ async function alojOSM(v, dest, tipos) {
 }
 
 // ---------- Resultados de Booking, Airbnb y Trivago (se leen de sus webs con una ventana oculta; ver main.js)
-const SITIO_WEB = { booking: 'Booking', airbnb: 'Airbnb', trivago: 'Trivago' };
+const SITIO_WEB = { booking: 'Booking', airbnb: 'Airbnb', trivago: 'Trivago', quehoteles: 'Quehoteles' };
 const claveNombre = n => normN(n).replace(/\b(hotel|apartamentos?|casa rural|casa|apartment|hostal|pension)\b/g, '').replace(/[^a-z0-9]/g, '');
 function itemWeb(x, sitio, v) {
   const n = Math.max(1, Calc.noches(v)), total = x.total || (x.noche ? x.noche * n : null), noche = x.noche || (total ? total / n : null);
@@ -416,7 +416,7 @@ function unir(base, w) {
 }
 async function fusionarWeb(r, v, dest) {
   const avisos = [];
-  if (!v.ida || !v.vuelta) avisos.push('indica las fechas de ida y vuelta para ver también Booking, Airbnb y Trivago');
+  if (!v.ida || !v.vuelta) avisos.push('indica las fechas de ida y vuelta para ver también Booking, Airbnb, Trivago y Quehoteles');
   else {
     const g = Calc.grupo(v);
     let res = []; try { res = await bridge.alojWeb({ destino: dest, ida: v.ida, vuelta: v.vuelta, adultos: g.adultos, ninos: g.ninos, edades: g.edades, habitaciones: +v.habitaciones || 1 }); } catch (e) { avisos.push('no se pudieron leer las webs de reservas (' + errMsg(e) + ')'); }
@@ -432,7 +432,8 @@ async function fusionarWeb(r, v, dest) {
     }
   }
   r.fuente = [r.fuente, ...(r.fuentesWeb || [])].filter(Boolean).join(' · ');
-  r.nota = (avisos.length ? 'Aviso: ' + avisos.join('; ') + '. ' : '') + 'TripAdvisor no permite leer sus resultados desde la app: usa el botón «Ver también en Tripadvisor».';
+  const cq = (window.Conocidos && r.fuentesWeb || []).some(f => /^Quehoteles/.test(f)) ? Conocidos.codigos().find(c => /quehoteles/i.test(c.sitio)) : null;
+  r.nota = (cq ? `Código de creador para Quehoteles: ${cq.codigo} (${cq.descuento}, sin verificar; pruébalo al pagar). ` : '') + (avisos.length ? 'Aviso: ' + avisos.join('; ') + '. ' : '') + 'TripAdvisor no permite leer sus resultados desde la app: usa el botón «Ver también en Tripadvisor».';
   completarUbicacion(r, v, dest);
   return r;
 }
