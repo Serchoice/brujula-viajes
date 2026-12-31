@@ -18,7 +18,8 @@ const ClaudeCopia = (() => {
     { k: 'naturaleza', h: 'RUTAS Y NATURALEZA', cat: 'actividad', modo: 'total', aplica: v => v.quiereRutas !== false },
     { k: 'comida', h: 'RESTAURANTES Y BARES', cat: 'comida', modo: 'persona', aplica: v => v.quiereComida !== false },
     { k: 'ideas', h: 'IDEAS DEL VIAJE TEMÁTICO', cat: 'actividad', modo: 'persona', aplica: v => !!(window.Temas && Temas.tema && Temas.tema(v)) },
-    { k: 'cupones', h: 'CUPONES Y CHOLLOS', cat: null, aplica: () => true }
+    { k: 'cupones', h: 'CUPONES Y CHOLLOS', cat: null, aplica: () => true },
+    { k: 'extras', h: 'EXTRAS DE MI MATERIAL', cat: 'actividad', modo: 'total', aplica: () => false }
   ];
   const seleccion = v => { const s = v.claudeSel || {}; return SECC.filter(x => x.aplica(v) && s[x.k] !== false); };
 
@@ -100,7 +101,7 @@ CHOLLOS: busca (Viajeros Piratas, Chollometro viajes, Secret Flying, Skyscanner 
     return `Necesito tu ayuda para organizar este viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}). Es una sola petición con varias secciones; contéstalas todas.
 
 ${resumenViaje(v)}
-
+${(v.claudeSel || {}).material === false ? '' : (window.Material ? '\n' + Material.txtPeticion(v) + '\n' : '')}
 ## LO QUE NECESITO
 ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\n\n')}
 
@@ -117,7 +118,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
   }
 
   // ---------- Lectura de la respuesta de Claude
-  const TIPO_DE = [[/recomend/i, 'reco'], [/aloj/i, 'alojamiento'], [/vuelo/i, 'vuelos'], [/traslad/i, 'traslados'], [/coche|alquiler/i, 'coche'], [/actividad|entrada/i, 'actividades'], [/ruta|natur/i, 'naturaleza'], [/restaur|comida|bar/i, 'comida'], [/ideas|tem[aá]tic/i, 'ideas'], [/cup[oó]n|chollo|descuent/i, 'cupones']];
+  const TIPO_DE = [[/recomend/i, 'reco'], [/aloj/i, 'alojamiento'], [/vuelo/i, 'vuelos'], [/traslad/i, 'traslados'], [/coche|alquiler/i, 'coche'], [/actividad|entrada/i, 'actividades'], [/ruta|natur/i, 'naturaleza'], [/restaur|comida|bar/i, 'comida'], [/ideas|tem[aá]tic/i, 'ideas'], [/cup[oó]n|chollo|descuent/i, 'cupones'], [/extra|mi material/i, 'extras']];
   const tipoDe = t => { for (const [re, k] of TIPO_DE) if (re.test(t)) return k; return null; };
   function parse(texto) {
     const L = String(texto || '').split(/\r?\n/), bloques = []; let tipo = null, titulo = '', sub = '', buf = [], i = 0;
@@ -211,7 +212,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     }
     return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🤖 Pedir todo a Claude en una sola petición</h3>
       <div class="sub">La app junta lo que necesita tu viaje (${esc(dest || 'destino')}) en un solo texto. Se abre Claude de escritorio con la petición, tú envías, copias su respuesta y la pegas aquí: la app la convierte en opciones que puedes <b>elegir para el presupuesto</b>, con el enlace ya preparado para reservar.</div>
-      <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}</div>
+      <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}${v.material ? `<label class="chip ${(v.claudeSel || {}).material === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="material" ${(v.claudeSel || {}).material === false ? '' : 'checked'}>📁 Mi material (${v.material.archivos.length} archivos)</label>` : ''}</div>
       <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ccCopiar" data-abrir="1" ${sel.length ? '' : 'disabled'}>🤖 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" ${sel.length ? '' : 'disabled'}>Solo copiar</button><button class="btn sec" data-act="ccVer">👁 Ver el texto</button></div>
       <div class="sub" style="font-size:12px;margin-top:6px">Si la petición cabe, se abre ya escrita; si es muy larga queda copiada y solo pulsas Ctrl+V en Claude. ¿Sin Claude? Usa las pestañas Alojamiento, Vuelos, Actividades… que buscan por tu cuenta con enlaces ya preparados.</div>
       <details style="margin-top:12px" ${r ? '' : 'open'}><summary style="cursor:pointer"><b>Respuesta de Claude</b>${r ? ' · guardada el ' + new Date(r.fecha).toLocaleString('es-ES') : ''}</summary>

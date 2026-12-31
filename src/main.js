@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { buildDocx } = require('./docx-export');
 
 const UA_APP = 'BrujulaViajes/1.0 (app de escritorio)';
@@ -548,6 +549,39 @@ function hayClaudeEscritorio() {
   if (process.platform !== 'win32') return Promise.resolve(process.platform === 'darwin');
   return new Promise(res => execFile('reg', ['query', 'HKEY_CLASSES_ROOT\\claude'], { windowsHide: true }, err => res(!err)));
 }
+// ---------- Material del viaje (carpeta del PC con vídeos, capturas y documentos)
+const Material = require('./material');
+ipcMain.handle('material:elegir', async () => {
+  const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || undefined, { title: 'Elige la carpeta con el material del viaje', properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('material:escanear', (e, base) => { if (!base || !fs.existsSync(base)) return { error: 'No encuentro la carpeta (¿se ha movido?)' }; return Material.escanear(base); });
+ipcMain.handle('material:abrir', async (e, base, rel) => { const abs = rel ? Material.dentro(base, rel) : base; if (!abs || !fs.existsSync(abs)) return 'No encuentro el archivo'; return shell.openPath(abs); });
+// Hoja de fotogramas de un vídeo (para arrastrarla a Claude, que no ve vídeos): se carga el vídeo en una ventana oculta y se dibujan 9 instantes
+ipcMain.handle('material:fotogramas', async (e, base, rel) => {
+  const abs = Material.dentro(base, rel); if (!abs || !fs.existsSync(abs)) return { error: 'No encuentro el vídeo' };
+  const tmp = path.join(os.tmpdir(), 'bv-frames.html'); fs.writeFileSync(tmp, '<!doctype html><meta charset="utf-8"><body></body>');
+  const win = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, contextIsolation: true, webSecurity: false, backgroundThrottling: false } });
+  try {
+    await win.loadFile(tmp);
+    const url = require('url').pathToFileURL(abs).href;
+    const dataUrl = await Promise.race([win.webContents.executeJavaScript(`(async () => {
+      const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = ${JSON.stringify(url)}; document.body.appendChild(v);
+      await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error('formato no compatible')); });
+      const d = v.duration || 1, N = 9, W = 480, H = Math.round(W * (v.videoHeight || 270) / (v.videoWidth || 480)), c = document.createElement('canvas'); c.width = W * 3; c.height = H * 3; const x = c.getContext('2d');
+      x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+      for (let i = 0; i < N; i++) { v.currentTime = Math.min(d - 0.1, d * (i + 0.5) / N); await new Promise(r => { v.onseeked = r; }); x.drawImage(v, (i % 3) * W, Math.floor(i / 3) * H, W, H);
+        x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect((i % 3) * W, Math.floor(i / 3) * H, 70, 22); x.fillStyle = '#fff'; x.font = '14px sans-serif'; const t = Math.round(v.currentTime); x.fillText(Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), (i % 3) * W + 8, Math.floor(i / 3) * H + 16); }
+      return c.toDataURL('image/jpeg', 0.8);
+    })()`), new Promise((_, ko) => setTimeout(() => ko(new Error('tardó demasiado')), 60000))]);
+    const dir = path.join(app.getPath('userData'), 'material'); fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, path.basename(rel).replace(/\.[^.]+$/, '') + ' (fotogramas).jpg');
+    fs.writeFileSync(out, Buffer.from(dataUrl.split(',')[1], 'base64')); shell.showItemInFolder(out);
+    return { ruta: out };
+  } catch (err) { return { error: 'No pude leer ese vídeo: ' + err.message }; }
+  finally { try { win.destroy(); } catch (e) { /* ya cerrada */ } }
+});
+
 ipcMain.handle('claude:abrir', async (_e, texto) => {
   texto = String(texto || ''); clipboard.writeText(texto);
   const app_ = await hayClaudeEscritorio(), enc = encodeURIComponent(texto);
