@@ -216,7 +216,7 @@ ACT.buscarNat = async el => {
       try { const c = await geocode(p.punto || dest); const res = await Promise.all(p.tipos.slice(0, 4).map(t => bridge.serp({ engine: 'google_maps', type: 'search', q: NAT_TIPOS[t][0].replace(/^\S+\s/, ''), ll: `@${c.lat},${c.lon},11z` }).then(j => (j.local_results || []).map(x => ({ x, t })))));
         RES.nat[key] = { centro: { ...c, etiqueta: p.punto || dest }, items: res.flat().filter(o => o.x.gps_coordinates).map(({ x, t }) => ({ nombre: x.title, tipo: t, lat: x.gps_coordinates.latitude, lon: x.gps_coordinates.longitude, dist: distKm(c, { lat: x.gps_coordinates.latitude, lon: x.gps_coordinates.longitude }), km: null, extra: [x.rating ? '⭐ ' + x.rating : '', x.address].filter(Boolean).join(' · ') })).filter(i => i.dist <= p.radio).sort((a, b) => a.dist - b.dist), aviso: 'OpenStreetMap estaba saturado: resultados de Google Maps.' };
       } catch (e2) { RES.nat[key] = { error: 'No se pudo completar la búsqueda: ' + errMsg(e) }; }
-    } else RES.nat[key] = { error: 'No se pudo completar la búsqueda: ' + errMsg(e) + (/saturad/.test(errMsg(e)) ? '. Con la clave de SerpApi la app usará Google Maps cuando esto ocurra.' : '') };
+    } else RES.nat[key] = { error: 'No se pudo completar la búsqueda: ' + errMsg(e) + (/saturad/.test(errMsg(e)) ? '. Inténtalo de nuevo en un minuto o usa «Pedírselo a Claude».' : '') };
   }
   el.disabled = false; const box = $('#resNat'); if (box) box.innerHTML = pintarNat(v, RES.nat[key]);
 };
@@ -249,11 +249,11 @@ function tComida(v) {
     ...(window.Temas && Temas.tema(v) ? [['🎭 Locales temáticos (mapa)', 'Restaurantes y bares temáticos' + (temaComidaTxt(p) ? ' de ' + temaComidaTxt(p) : '') + ' en Google Maps.', 'https://www.google.com/maps/search/' + encodeURIComponent('restaurante bar temático ' + (temaComidaTxt(p) || '') + ' ' + dest)],
     ['🎭 Locales temáticos (recomendaciones)', 'Artículos, blogs y foros con los locales temáticos más originales.', gq(`restaurantes bares temáticos ${temaComidaTxt(p) || ''} ${dest} originales recomendaciones`)]] : [])
   ];
-  return Plan.panelComidas(v) + `<div class="panel"><h3 style="margin-top:0">🍽️ Restaurantes y bares en ${esc(dest || 'tu destino')}</h3><div class="sub">Locales cercanos con distancia, teléfono, web o carta y opciones de dieta. Datos abiertos de OpenStreetMap (no todos los locales tienen todos los datos).</div>
+  return `<div class="acciones" style="justify-content:flex-end;margin-bottom:10px"><button class="btn sec peq" data-act="obviarComidas" title="Oculta esta pestaña y solo suma una estimación de comidas al presupuesto">🙈 Obviar tema comidas (solo estimar el gasto)</button></div>` + Plan.panelComidas(v) + `<div class="panel"><h3 style="margin-top:0">🍽️ Restaurantes y bares en ${esc(dest || 'tu destino')}</h3><div class="sub">Locales cercanos con distancia, teléfono, web o carta y opciones de dieta. Datos abiertos de OpenStreetMap (no todos los locales tienen todos los datos).</div>
     <div style="margin-top:14px">${selDest(v)}<form class="form" id="fCom">${formComida(p, { tema: !!(window.Temas && Temas.tema(v)), desde: alojElegido(v, dest) ? 'ok' : 'sinAloj' })}
     <div class="campo"><label class="titulo">Filtro estricto</label><div class="chips"><label class="chip"><input type="checkbox" name="cSolo" ${p.soloConfirmado ? 'checked' : ''}>Mostrar solo locales con la dieta/niños confirmados</label></div></div></form>
-    <div class="acciones" style="margin-top:12px"><button class="btn" data-act="buscarCom">🔍 Buscar restaurantes y bares</button><span class="sub" style="font-size:12px;align-self:center">${tieneClave() ? 'Busca a la vez en Tripadvisor (primero), Google Maps y el mapa abierto.' : 'Con la clave de SerpApi también buscará en Tripadvisor y Google Maps.'}</span></div></div></div>
-    ${panelAuto('comida')}
+    <div class="acciones" style="margin-top:12px"><button class="btn" data-act="buscarCom">🔍 Buscar restaurantes y bares</button><span class="sub" style="font-size:12px;align-self:center">Mapa abierto (OpenStreetMap). Para precios y opiniones usa «Pedírselo a Claude».</span></div></div></div>
+    ${ClaudeCopia.panel('comida')}
     <div class="panel"><h3 style="margin-top:0">Locales cercanos en el mapa abierto</h3><p class="sub">Pulsa “Buscar restaurantes y bares” arriba para ver teléfonos, cartas y dietas de OpenStreetMap.</p><div id="resCom">${r ? pintarCom(v, r) : ''}</div></div>
     <div class="panel"><h3 style="margin-top:0">Precios, opiniones y reservas</h3><div class="proveedores">${enlaces.map(([n, d, u]) => `<div class="prov"><div class="nombre">${n}</div><div class="nota">${d}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(u)}" data-titulo="${n}">🔍 Buscar</button></div></div>`).join('')}</div>
     <p class="sub" style="font-size:12px">OpenStreetMap no recoge el rango de precios: para filtrar por precio usa Google Maps, TheFork o Tripadvisor (ya incluyen tu filtro en la búsqueda).</p></div>`;
@@ -299,7 +299,7 @@ function pintarCom(v, r) {
   lst.sort((a, b) => b.score - a.score || a.dist - b.dist);
   lst.slice(0, 150).forEach(i => { if (i.cid == null) i.cid = ++cidN; });
   r.visibles = lst.slice(0, 150);
-  if (!lst.length) return '<div class="panel"><p class="sub">No hay locales con esos filtros en OpenStreetMap.' + (p.tematicos ? ' El mapa abierto casi nunca indica si un local es temático: usa la búsqueda con Google Maps y Tripadvisor (clave de SerpApi) o los enlaces “Locales temáticos” de abajo.' : ' Amplía la distancia, quita el filtro estricto o usa los buscadores de abajo.') + '</p></div>';
+  if (!lst.length) return '<div class="panel"><p class="sub">No hay locales con esos filtros en OpenStreetMap.' + (p.tematicos ? ' El mapa abierto casi nunca indica si un local es temático: usa «Pedírselo a Claude» o los enlaces “Locales temáticos” de abajo.' : ' Amplía la distancia, quita el filtro estricto o usa los buscadores de abajo.') + '</p></div>';
   const plan = new Set((v.items || []).map(i => i.concepto));
   const badge = (ok, txt) => ok === 'si' ? `<span class="etiqueta verde">${txt}</span> ` : '';
   return `<div class="panel"><h3 style="margin-top:0">${lst.length} locales <span class="sub" style="font-weight:400;font-size:13px">a menos de ${radioCom(p)} km de ${esc(r.centro.etiqueta)}${p.zona === 'alrededores' ? ' (con alrededores)' : ''}</span></h3>

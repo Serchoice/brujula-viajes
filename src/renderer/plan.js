@@ -3,7 +3,7 @@
 
 // ================= PLAN DE COMIDAS =================
 const MEALS = { desayuno: '☕ Desayuno', comida: '🍽️ Comida', cena: '🌙 Cena' };
-const precioDef = m => +({ desayuno: aj().precioDesayuno ?? 4, comida: aj().precioComida ?? 16, cena: aj().precioCena ?? 12 }[m]);
+const precioDef = m => +({ desayuno: aj().precioDesayuno ?? 4, comida: aj().precioComida ?? 14, cena: aj().precioCena ?? 12 }[m]);
 function diasViaje(v) {
   if (!v.ida) return [];
   const out = []; const fin = v.vuelta || v.ida;
@@ -26,8 +26,26 @@ function costeSlot(v, s, m) {
   if (s.tipo === 'libre') return precioDef(m) * per;
   return 0;
 }
+// «Obviar tema comidas»: no se buscan restaurantes; solo una estimación por persona (desayuno / comida / cena de Ajustes)
+const obviar = v => v.quiereComida === false;
+function estimacion(v) {
+  const per = Math.max(1, +v.personas || 1), ds = diasViaje(v), r = { desayuno: 0, comida: 0, cena: 0 }, ds2 = ds.length;
+  ds.forEach((d, i) => Object.keys(MEALS).forEach(m => { const s = (v.comidas || {})[d + '|' + m] || slotDefecto(v, d, m, i, ds2); if (s.tipo === 'no' || s.tipo === 'incluido') return; r[m]++; }));
+  const coste = Object.fromEntries(Object.keys(r).map(m => [m, r[m] * precioDef(m) * per]));
+  return { n: r, coste, per, total: coste.desayuno + coste.comida + coste.cena, nTotal: r.desayuno + r.comida + r.cena };
+}
+function panelObviar(v) {
+  const e = estimacion(v);
+  return `<div class="panel" style="border-color:var(--ambar)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><h3 style="margin-top:0">🍽️ Comidas: estimación aproximada</h3>
+    <div class="sub">Has elegido no mirar restaurantes: solo se suma al presupuesto una estimación por persona (${Calc.eur(precioDef('desayuno'))} desayuno · ${Calc.eur(precioDef('comida'))} comida · ${Calc.eur(precioDef('cena'))} cena; cámbialo en <a href="#" data-act="irAjustes">Ajustes</a>).</div></div>
+    <button class="btn borde peq" data-act="comidasVolver">🔎 Volver a buscar restaurantes</button></div>
+    <table class="tabla" style="margin-top:10px"><tbody>${Object.entries(MEALS).map(([m, l]) => `<tr><td>${l}</td><td class="sub">${e.n[m]} × ${Calc.eur(precioDef(m))} × ${e.per} persona${e.per > 1 ? 's' : ''}</td><td class="num">${Calc.eur(e.coste[m])}</td></tr>`).join('')}
+    <tr><td><b>Total comidas</b></td><td class="sub">ya incluido en el presupuesto</td><td class="num"><b>${Calc.eur(e.total)}</b></td></tr></tbody></table>
+    <div class="sub" style="font-size:12px;margin-top:6px">No cuenta el desayuno del primer día, la cena del último ni los desayunos incluidos en el alojamiento.</div></div>`;
+}
 function costeComidas(v) {
   if (v.comidasCero) return { asignado: 0, estimado: 0, extra: 0, total: 0, nAsig: 0, nLibre: 0, sinCalcular: true };
+  if (obviar(v)) { const e = estimacion(v); return { asignado: 0, estimado: e.total, extra: 0, total: e.total, nAsig: 0, nLibre: e.nTotal, obviado: true }; }
   let asignado = 0, estimado = 0, nAsig = 0, nLibre = 0;
   for (const d of diasViaje(v)) for (const m of Object.keys(MEALS)) {
     const s = slot(v, d, m); const c = costeSlot(v, s, m);
@@ -41,6 +59,7 @@ function costeComidas(v) {
 const planActivo = v => diasViaje(v).length > 0 && v.planComidas !== false;
 
 function panelComidas(v) {
+  if (obviar(v) && diasViaje(v).length) return panelObviar(v);
   const ds = diasViaje(v);
   if (!ds.length) return '<div class="panel"><h3 style="margin-top:0">🗓️ Plan de comidas</h3><p class="sub">Indica las fechas del viaje para organizar desayunos, comidas y cenas.</p></div>';
   const rest = (v.items || []).filter(i => i.cat === 'comida');
@@ -300,7 +319,7 @@ function tResumenFinal(v) {
   const fila = (i, modoDist) => { const d = modoDist === 'aloj' ? distAloj(v, i) : distDestino(v, i); return `<tr><td><b>${esc(i.concepto)}</b>${i.paradaNombre ? ` <span class="etiqueta">📍 ${esc(i.paradaNombre)}${i.fechaFin ? ' · ' + Calc.fecha(i.fecha) + ' → ' + Calc.fecha(i.fechaFin) : ''}</span>` : ''}${i.estado === 'reservada' ? ' <span class="etiqueta verde">Reservado</span>' : i.cat === 'alojamiento' ? ` <button class="btn peq" data-act="reservarAloj" data-id="${i.id}" title="Se abre Booking con tus fechas y viajeros">🛎️ Reservar ahora</button>` : ''}${i.fecha && !i.fechaFin ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}</td><td>${i.telefono ? '📞 ' + esc(i.telefono) : '<span class="sub">—</span>'}</td><td>${i.direccion ? esc(i.direccion) : '<span class="sub">—</span>'}</td><td class="num">${d != null ? d.toFixed(1) + ' km' : '—'}</td><td class="num">${Calc.eur(Calc.itemTotal(i, v))}<div class="sub" style="font-size:11px">${i.cat === 'alojamiento' ? (() => { const n = Math.max(1, i.nochesParada != null ? +i.nochesParada : Calc.noches(v)); return Calc.eur(Calc.itemTotal(i, v) / n) + '/noche × ' + n + ' noche' + (n > 1 ? 's' : '') + ' · '; })() : ''}${i.estado === 'reservada' ? 'fijo' : 'aproximado'}</div></td></tr>`; };
   const tabla = (titulo, lst, vacio, modoDist) => `<div class="panel"><h3 style="margin-top:0">${titulo}</h3>${lst.length ? `<table class="tabla"><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th class="num">${modoDist === 'aloj' ? 'Distancia desde el alojamiento' : ((v.destinos || []).filter(Boolean).length > 1 ? 'Distancia al destino más cercano' : 'Distancia al centro de ' + esc(((v.destinos || []).filter(Boolean)[0] || 'destino').split(',')[0]))}</th><th class="num">Importe</th></tr></thead><tbody>${lst.map(i => fila(i, modoDist)).join('')}</tbody></table>` : `<p class="sub">${vacio}</p>`}</div>`;
   const fijo = its.filter(i => i.estado === 'reservada').reduce((s, i) => s + Calc.itemTotal(i, v), 0);
-  const comidasTxt = planActivo(v) && v.comidasCero ? `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🍽️ Comidas</h3><p><b>No calculado: ten previsión</b> para desayunos, comidas y cenas (no están incluidas en el total).</p><button class="btn borde peq" data-act="comidasCalcular">Volver a calcular las comidas</button></div>` : planActivo(v) ? (() => { const s = seccionComidas(v); return `<div class="panel"><h3 style="margin-top:0">🍽️ Comidas por día</h3><table class="tabla"><thead><tr>${s.tabla.cabecera.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${s.tabla.filas.map(f => `<tr>${f.map((c, i) => `<td class="${i === 5 ? 'num' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}<tr class="total"><td colspan="5">Total comidas</td><td class="num">${s.tabla.total[5]}</td></tr></tbody></table></div>`; })() : '';
+  const comidasTxt = planActivo(v) && obviar(v) ? panelObviar(v) : planActivo(v) && v.comidasCero ? `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🍽️ Comidas</h3><p><b>No calculado: ten previsión</b> para desayunos, comidas y cenas (no están incluidas en el total).</p><button class="btn borde peq" data-act="comidasCalcular">Volver a calcular las comidas</button></div>` : planActivo(v) ? (() => { const s = seccionComidas(v); return `<div class="panel"><h3 style="margin-top:0">🍽️ Comidas por día</h3><table class="tabla"><thead><tr>${s.tabla.cabecera.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${s.tabla.filas.map(f => `<tr>${f.map((c, i) => `<td class="${i === 5 ? 'num' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}<tr class="total"><td colspan="5">Total comidas</td><td class="num">${s.tabla.total[5]}</td></tr></tbody></table></div>`; })() : '';
   return kpis(v) + `<div class="dos-col"><div class="panel"><h3 style="margin-top:0">💶 Gastos del viaje</h3><table class="tabla"><tbody>${b.filas.map(f => `<tr><td>${f.label}</td><td>${f.sinCalcular ? '<span class="etiqueta naranja">Sin calcular</span>' : f.estimado ? '<span class="etiqueta">Aproximado</span>' : '<span class="etiqueta verde">Elegido</span>'}</td><td class="num">${Calc.eur(f.importe)}</td></tr>`).join('')}
     <tr class="total"><td>Total</td><td></td><td class="num">${Calc.eur(b.total)}</td></tr></tbody></table>
     ${lineaCombustible(v)}
@@ -398,6 +417,8 @@ async function recalcularExcursiones(v, silencioso) {
 }
 ACT.recalcExc = async el => { el.disabled = true; await recalcularExcursiones(viaje()); render(); };
 
+ACT.obviarComidas = async () => { const v = viaje(); v.quiereComida = false; await guardar(); if (S.tab === 'comida') S.tab = 'resumen'; render(); toast('🙈 Comidas obviadas: solo se estima el gasto en el presupuesto'); };
+ACT.comidasVolver = async () => { const v = viaje(); v.quiereComida = true; await guardar(); S.tab = 'comida'; render(); };
 ACT.comidasCero = async () => { const v = viaje(); v.comidasCero = true; await guardar(); render(); toast('🍽️ Comidas a cero: se mostrará «no calculado, ten previsión»'); };
 ACT.comidasCalcular = async () => { const v = viaje(); v.comidasCero = false; await guardar(); render(); };
-window.Plan = { refAlojamiento, recalcularExcursiones, enlacesReserva, costeComidas, planActivo, panelComidas, asignarComida, seccionComidas, crearExcursion, listaExcursiones, seccionesExcursiones, tResumenFinal };
+window.Plan = { obviar, estimacion, refAlojamiento, recalcularExcursiones, enlacesReserva, costeComidas, planActivo, panelComidas, asignarComida, seccionComidas, crearExcursion, listaExcursiones, seccionesExcursiones, tResumenFinal };

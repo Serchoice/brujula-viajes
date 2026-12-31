@@ -152,7 +152,7 @@ async function opcionesTramo(v, desde, hasta, tramoId) {
       });
     } catch { /* seguimos con lo que hay */ }
   }
-  if (!ops.some(o => o.id.startsWith('tp'))) ops.push({ id: 'tp', nombre: 'Transporte público (tren, metro o autobús)', min: null, precio: null, precioTxt: tieneClave() ? 'no se encontraron horarios' : 'con la clave de SerpApi la app calcula horarios y precios', detalle: 'Consulta líneas y horarios en Google Maps.', url: gmaps });
+  if (!ops.some(o => o.id.startsWith('tp'))) ops.push({ id: 'tp', nombre: 'Transporte público (tren, metro o autobús)', min: null, precio: null, precioTxt: tieneClave() ? 'no se encontraron horarios' : 'pídele los horarios y precios a Claude con el botón de abajo', detalle: 'Consulta líneas y horarios en Google Maps.', url: gmaps });
   const comb = km => Math.round(km * (+(v.combustible || {}).consumo || +aj().consumo || 8) / 100 * (+(v.combustible || {}).precio || +aj().precioComb || 1.29) * 100) / 100;
   if (tramoId === 'llegada') {
     ops.push({ id: 'alquiler', nombre: '🚗 Coche de alquiler (recogida en ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ')', min: minCoche + 20, precio: comb(km), gasolina: comb(km), precioTxt: 'gasolina del trayecto; el alquiler se suma aparte',
@@ -209,7 +209,7 @@ function tTraslados(v) {
     <div class="sub">Cómo ir de casa al ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} y del ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} de destino a tu alojamiento: distancia, opciones, tiempo y precio aproximado. Te recomiendo la mejor y tú das el visto bueno.</div></div>
     <button class="btn" data-act="calcTraslados">🧭 ${c ? 'Recalcular' : 'Calcular'} traslados</button></div>
     ${!['avion', 'tren', 'ave'].includes(v.transporte) ? '<div class="info">Este viaje es en coche: no necesitas traslados entre medios de transporte.</div>' : ''}
-    <div id="trasEstado"></div></div>`;
+    <div id="trasEstado"></div></div>${ClaudeCopia.panel('traslados')}`;
   if (!c || !c.tramos) return kpisSafe(v) + intro;
   const per = Math.max(1, +v.personas || 1);
   const bloques = c.tramos.map(t => {

@@ -99,43 +99,6 @@ const Cupones = (() => {
     return catBusqueda || 'general';
   }
 
-  // ---------- «Copiar para Claude»: texto completo con tu viaje y lo que ya has elegido; Claude busca y tú pegas la respuesta
-  const RES = { alojamiento: 'alojamiento', actividad: 'actividades', comida: 'restaurantes', coche: 'coche de alquiler', tren: 'tren', vuelo: 'vuelos', traslado: 'traslados' };
-  function peticion(v) {
-    const dests = (v.destinos || []).filter(Boolean), ps = Calc.paradas(v), g = Calc.grupo(v), tema = window.Temas && Temas.tema ? Temas.tema(v) : null;
-    const elegidos = Calc.unicos((v.items || []).filter(i => RES[i.cat] && ['elegida', 'reservada', 'opcion'].includes(i.estado)));
-    const linea = i => `- ${RES[i.cat]} · ${i.concepto}${i.paradaNombre ? ' (' + i.paradaNombre + ')' : ''} · ${i.estado === 'reservada' ? 'YA RESERVADO' : i.estado === 'elegida' ? 'elegido, por reservar' : 'opción'}${i.proveedor ? ' · en ' + i.proveedor : ''}${+i.precio ? ' · ' + Calc.eur(+i.precio) + ' (' + (Calc.MODOS[i.modo] || '').toLowerCase() + ')' : ''}${i.url ? ' · ' + i.url : ''}`;
-    const cods = (window.Conocidos && Conocidos.codigos()) || [], alo = (window.Conocidos && Conocidos.alojamientos(v)) || [];
-    return `Necesito que busques en internet cupones, códigos de descuento y promociones REALES y VIGENTES para este viaje, y que me digas cuáles usar y cuánto ahorro. Hoy es ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}.
-
-## Mi viaje
-- Nombre: ${v.nombre || '(sin nombre)'}
-- Origen: ${v.origen || '—'}
-- Destino(s): ${dests.join(' → ') || '—'}
-- Fechas: ${v.ida ? Calc.fecha(v.ida) : '—'} → ${v.vuelta ? Calc.fecha(v.vuelta) : '—'} (${Calc.noches(v)} noches)
-${ps.length > 1 ? ps.map(p => `  · ${p.destino}: ${p.noches ? p.noches + ' noches (' + Calc.fecha(p.ida) + ' → ' + Calc.fecha(p.vuelta) + ')' : 'solo de paso'}`).join('\n') + '\n' : ''}- Viajamos: ${Calc.txtGrupo(v)}, ${g.habs} habitación(es)
-- Transporte: ${Calc.txtTransportes(v)}
-- Alojamiento que busco: ${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(', ') || 'cualquiera'}${v.precioModo === 'rango' ? ` (${v.precioMin || 0}–${v.precioMax || '∞'} €/noche)` : ''}
-${tema ? '- Temática del viaje: ' + tema.nombre + '\n' : ''}${v.presupuestoMax ? '- Presupuesto máximo: ' + v.presupuestoMax + ' €\n' : ''}
-## Lo que ya tengo en la app
-${elegidos.length ? elegidos.map(linea).join('\n') : '- Todavía nada elegido.'}
-
-## Pistas que ya conozco (no verificadas)
-${cods.map(c => `- Código ${c.codigo} en ${c.sitio}: ${c.descuento} (visto en ${c.creador}, ${c.visto})`).join('\n') || '- Ninguna'}
-${alo.map(a => `- ${a.nombre}: ${a.zona}, ≈${a.precioNoche} €/noche según el creador`).join('\n')}
-
-## Qué quiero que hagas
-1. Busca en la web (webs de cupones como Chollometro, foros como Reddit/Forocoches/Los Viajeros/Tripadvisor, blogs, webs oficiales de turismo, y publicaciones públicas de TikTok, Instagram o YouTube de creadores de viajes) descuentos para: alojamiento (Booking, Quehoteles.com, Airbnb, Trivago, la web oficial de cada alojamiento que tengo elegido), actividades y entradas, restaurantes, coche de alquiler, trenes/vuelos, y tarjetas turísticas o bonos del destino.
-2. Mira primero los alojamientos, actividades y servicios que ya tengo elegidos y busca ofertas específicas para ellos.
-3. Comprueba la fecha de cada publicación y la caducidad. Descarta lo caducado o de hace más de 12 meses. No inventes códigos: si no encuentras nada fiable en una categoría, dilo.
-4. Verifica, si puedes, las pistas que ya conozco.
-
-## Cómo quiero la respuesta
-Una tabla con estas columnas: Categoría | Para qué (concreto) | Código o promoción | Descuento | Condiciones | Caduca | Fuente (enlace) | Fiabilidad (alta/media/baja y por qué).
-Pon cada código entre comillas invertidas, así: \`CODIGO\`.
-Termina con «Lo mejor para mi viaje»: los 5 más útiles ordenados por ahorro estimado en euros con mis fechas y mi grupo, y una frase de cómo usar cada uno.`;
-  }
-
   function tarjeta(c, i, guardado) {
     const [color, etq, ayuda] = ESTADOS[c.estado] || ESTADOS.dudoso;
     return `<div class="tarjeta cupon ${c.estado}">
@@ -149,6 +112,17 @@ Termina con «Lo mejor para mi viaje»: los 5 más útiles ordenados por ahorro 
       ${guardado ? `<button class="btn borde peq" data-act="cupQuitar" data-i="${i}">Quitar</button>` : `<button class="btn peq" data-act="cupGuardar" data-i="${i}">📌 Guardar en mi viaje</button>`}</div></div>`;
   }
 
+  function conocidosHtml(v) {
+    const cods = Conocidos.codigos(), alo = Conocidos.alojamientos(v);
+    return `<div class="panel"><h3 style="margin-top:0">🎬 Pistas de creadores de viajes</h3>
+      <div class="sub" style="margin-bottom:8px">Ejemplos que han enseñado creadores en TikTok y similares. Son afirmaciones de terceros: no están comprobadas ni sé si siguen vigentes. La búsqueda de abajo usa estos ejemplos para encontrar más códigos parecidos.</div>
+      <div class="tarjetas">${cods.map(c => `<div class="tarjeta cupon dudoso"><div class="cupon-cod"><code>${esc(c.codigo)}</code> <button class="btn sec peq" data-act="cupCopiar" data-cod="${esc(c.codigo)}">📋 Copiar</button> <span class="precio" style="font-size:16px">${esc(c.descuento)}</span></div>
+        <div class="sub">En <b>${esc(c.sitio)}</b> · ${esc(c.creador)} · visto ${esc(c.visto)}</div><div class="meta" style="margin:6px 0">${esc(c.nota)}</div>
+        <div class="acciones"><button class="btn sec peq" data-act="abrir" data-url="${esc(c.url)}" data-titulo="${esc(c.sitio)}">🔗 Abrir ${esc(c.sitio)}</button></div></div>`).join('')}
+      ${alo.map(a => `<div class="tarjeta"><div class="sub" style="font-size:12px">🏨 Alojamiento de un creador · ${esc(a.zona)}</div><div style="font-weight:700;margin:4px 0">${esc(a.nombre)}</div>
+        <div class="meta">${esc(a.detalle)}</div><div class="precio" style="font-size:16px;margin:6px 0">≈ ${a.precioNoche} €/noche <span class="sub" style="font-size:12px">(según el creador)</span></div>
+        <div class="sub" style="font-size:12px">Reservado en ${esc(a.reservadoEn)} con el código <b>${esc(a.codigo)}</b> · ${esc(a.creador)}</div><div class="meta" style="margin-top:6px">${esc(a.nota)}</div></div>`).join('')}</div></div>`;
+  }
   function conocidosHtml(v) {
     const cods = Conocidos.codigos(), alo = Conocidos.alojamientos(v);
     return `<div class="panel"><h3 style="margin-top:0">🎬 Pistas de creadores de viajes</h3>
@@ -190,30 +164,16 @@ Termina con «Lo mejor para mi viaje»: los 5 más útiles ordenados por ahorro 
         <div class="sub" style="font-size:12px">Reservado en ${esc(a.reservadoEn)} con el código <b>${esc(a.codigo)}</b> · ${esc(a.creador)}</div><div class="meta" style="margin-top:6px">${esc(a.nota)}</div></div>`).join('')}</div></div>`;
   }
   function tab(v) {
-    const g = v.cuponesGuardados || [], R = v.cuponesClaude, dest = (v.destinos || []).filter(Boolean).join(', ');
-    return `<div class="panel"><h3 style="margin-top:0">🎟️ Cupones y descuentos en ${esc(dest || 'tu destino')}</h3>
-      <div class="sub">Sin claves ni consultas de pago: la app prepara una petición completa (tu viaje, fechas, grupo, lo que ya has elegido y las pistas de creadores), tú la pegas en Claude, que sí puede navegar y comprobar fechas, y pegas aquí su respuesta para guardarla en el viaje.</div>
-      <ol style="line-height:1.8;margin:10px 0 0 18px"><li>Pulsa <b>«Copiar y abrir Claude»</b>.</li><li>Pega (Ctrl+V) en Claude y envía.</li><li>Copia su respuesta y pégala abajo.</li></ol>
-      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="cupCopiarClaude" data-abrir="1" ${dest ? '' : 'disabled'}>📋 Copiar y abrir Claude</button><button class="btn borde" data-act="cupCopiarClaude" ${dest ? '' : 'disabled'}>📋 Solo copiar para Claude</button><button class="btn sec" data-act="cupVerPeticion">👁 Ver el texto</button></div>
-      <div style="margin-top:16px"><label class="titulo">Respuesta de Claude</label><textarea id="cupResp" rows="6" style="width:100%" placeholder="Pega aquí la respuesta de Claude (con su tabla de cupones)…"></textarea>
-        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="cupGuardarResp">💾 Guardar en mi viaje</button>${R ? '<button class="btn sec" data-act="cupBorrarResp">Quitar la respuesta guardada</button>' : ''}</div></div></div>
-      ${R ? `<div class="panel"><h3 style="margin-top:0">✅ Respuesta de Claude guardada</h3><div class="sub" style="font-size:12px">Guardada el ${new Date(R.fecha).toLocaleString('es-ES')}. Pulsa 📋 junto a un código para copiarlo y pruébalo al pagar: ningún código está garantizado.</div>${md(R.texto)}</div>` : ''}
+    const g = v.cuponesGuardados || [];
+    return `${ClaudeCopia.panel('cupones')}
       ${conocidosHtml(v)}
       ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}`;
   }
 
-  return { tab, peticion };
+  return { tab };
 })();
 window.Cupones = Cupones;
 
-ACT.cupCopiarClaude = async el => {
-  await bridge.copy(Cupones.peticion(viaje()));
-  if (el.dataset.abrir) { bridge.openExternal('https://claude.ai/new'); toast('📋 Copiado. En Claude pulsa Ctrl+V y envía.', 6000); } else toast('📋 Copiado para Claude. Pégalo en una conversación nueva.', 5000);
-};
-ACT.cupVerPeticion = () => { const m = modal(`<h2>Texto para Claude</h2><textarea readonly rows="22" style="width:100%;font-size:12px">${esc(Cupones.peticion(viaje()))}</textarea><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">📋 Copiar</button></div>`);
-  m.querySelector('[data-r="0"]').onclick = () => m.remove(); m.querySelector('[data-r="1"]').onclick = async () => { await bridge.copy(Cupones.peticion(viaje())); toast('📋 Copiado'); }; };
-ACT.cupGuardarResp = async () => { const t = ($('#cupResp') || {}).value || ''; if (t.trim().length < 20) return toast('⚠️ Pega primero la respuesta de Claude.'); viaje().cuponesClaude = { texto: t, fecha: new Date().toISOString() }; await guardar(); render(); toast('💾 Respuesta guardada en el viaje'); };
-ACT.cupBorrarResp = async () => { if (!(await confirmar('¿Quitar la respuesta de Claude guardada?'))) return; delete viaje().cuponesClaude; await guardar(); render(); };
 ACT.cupCopiar = async el => { await bridge.copy(el.dataset.cod); toast('📋 Código copiado: ' + el.dataset.cod); };
 ACT.cupGuardar = async el => {
   const v = viaje(); const c = v.cupones && v.cupones.cupones[+el.dataset.i]; if (!c) return;

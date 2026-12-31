@@ -9,11 +9,10 @@ const errMsg = e => String(e && e.message || e).replace(/^Error invoking remote 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let DB = { viajes: [], ajustes: {}, cache: {} };
-const S = { vista: 'inicio', viajeId: null, tab: 'resumen', paso: 0, borrador: null, destSel: 0, map: null, chollos: null };
+const S = { vista: 'inicio', viajeId: null, tab: 'resumen', paso: 0, borrador: null, destSel: 0, map: null };
 
 const AJ_DEF = {
   consumo: 8, precioComb: 1.29, combustible: 'gasolina95', nombreContacto: '', telefono: '', email: '',
-  feeds: [{ nombre: 'Viajeros Piratas', url: 'https://www.viajerospiratas.es/feed' }]
 };
 const aj = () => Object.assign({}, AJ_DEF, DB.ajustes || {});
 const viaje = () => DB.viajes.find(v => v.id === S.viajeId);
@@ -49,11 +48,10 @@ function render() {
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('activo', b.dataset.v === S.vista || (S.vista === 'editar' && b.dataset.v === 'nuevo' && !S.borrador?.id) || (S.vista === 'viaje' && b.dataset.v === 'inicio')));
   if (S.map) { S.map.remove(); S.map = null; }
   const el = $('#vista');
-  const V = { inicio: vInicio, editar: vEditar, viaje: vViaje, chollos: vChollos, ajustes: vAjustes, acerca: vAcerca }[S.vista] || vInicio;
+  const V = { inicio: vInicio, editar: vEditar, viaje: vViaje, ajustes: vAjustes, acerca: vAcerca }[S.vista] || vInicio;
   el.innerHTML = V();
   el.scrollTop = 0;
   if (S.vista === 'viaje') montarViaje();
-  if (S.vista === 'chollos') cargarChollos();
   if (S.vista === 'editar') montarEditar();
   if (S.vista === 'ajustes') bridge.dataPath().then(p => { const r = $('#rutaDatos'); if (r) r.textContent = 'Archivo de datos: ' + p; });
 }
@@ -97,14 +95,13 @@ function vInicio() {
       <div style="margin-top:10px" class="precio">${Calc.eur(b.total)} <span class="sub" style="font-size:12px;font-weight:400">estimado</span></div></div>`;
   }).join('');
   return `<div class="cabecera"><div><h1>Mis viajes</h1><div class="sub">Organiza tus escapadas, compara precios y genera informes.</div></div>
-    <div class="acciones"><button class="btn" data-act="nuevo">➕ Nuevo viaje</button><button class="btn sec" data-act="irChollos">🔥 No sé a dónde ir</button></div></div>
+    <div class="acciones"><button class="btn" data-act="nuevo">➕ Nuevo viaje</button><button class="btn sec" data-act="chollosClaude" title="Copia una petición para Claude con chollos e ideas de destino">🔥 Chollos e ideas (Claude)</button></div></div>
     ${vs.length ? `<div class="tarjetas">${tarjetas}</div>` : `<div class="vacio">
       <svg width="90" height="90" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="#F54E24" stroke-width="3"/><path d="M32 10 L39 32 L32 54 L25 32 Z" fill="#F54E24"/></svg>
-      <h2>Aún no tienes viajes</h2><p>Crea tu primer viaje respondiendo al cuestionario, o busca chollos si aún no sabes a dónde ir.</p>
-      <div class="acciones" style="justify-content:center"><button class="btn" data-act="nuevo">➕ Crear mi primer viaje</button><button class="btn sec" data-act="irChollos">🔥 Ver chollos</button></div></div>`}`;
+      <h2>Aún no tienes viajes</h2><p>Crea tu primer viaje respondiendo al cuestionario, o pídele a Claude chollos e ideas si aún no sabes a dónde ir.</p>
+      <div class="acciones" style="justify-content:center"><button class="btn" data-act="nuevo">➕ Crear mi primer viaje</button><button class="btn sec" data-act="chollosClaude">🔥 Chollos e ideas (Claude)</button></div></div>`}`;
 }
 ACT.nuevo = () => nuevoViaje();
-ACT.irChollos = () => ir('chollos');
 
 // ------------------------------------------------------------------ Cuestionario
 function nuevoViaje() {
@@ -172,7 +169,7 @@ function vEditar() {
     <div class="campo completo"><label class="titulo">¿Quieres que te proponga rutas y rincones naturales (cascadas, monumentos naturales, miradores…)?</label>${radios('quiereRutas', { si: 'Sí', no: 'No' }, v.quiereRutas === false ? 'no' : 'si')}</div>
     ${v.quiereRutas === false ? '' : FormsExtra.formNaturaleza(FormsExtra.prefN(v))}
     <div class="campo completo"><h3 style="margin:10px 0 0">🍽️ Restaurantes y bares</h3></div>
-    <div class="campo completo"><label class="titulo">¿Quieres que te busque restaurantes y bares cerca del destino?</label>${radios('quiereComida', { si: 'Sí', no: 'No' }, v.quiereComida === false ? 'no' : 'si')}</div>
+    <div class="campo completo"><label class="titulo">¿Quieres que te busque restaurantes y bares cerca del destino?</label>${radios('quiereComida', { si: 'Sí, quiero buscar sitios', no: 'No, obviar el tema comidas (solo estimar el gasto: 4 € desayuno, 14 € comida, 12 € cena por persona)' }, v.quiereComida === false ? 'no' : 'si')}</div>
     ${v.quiereComida === false ? '' : FormsExtra.formComida(FormsExtra.prefC(v), { tema: !!(window.Temas && Temas.tema(v)) })}`;
   if (p === 4) f = `
     <div class="campo"><label class="titulo">Presupuesto máximo total (opcional)</label><input type="number" name="presupuestoMax" min="0" value="${v.presupuestoMax}" placeholder="€"></div>
@@ -253,10 +250,10 @@ ACT.guardarViaje = async () => {
 };
 
 // ------------------------------------------------------------------ Vista de viaje
-const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
+const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones y chollos'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
 // Pestañas según lo elegido en el cuestionario: transporte(s), viaje temático, rutas de naturaleza
 const tabsDe = v => TABS.filter(([k]) => !(k === 'vuelos' && !Calc.usa(v, 'avion')) && !(k === 'trenes' && !Calc.usa(v, 'tren', 'ave')) && !(k === 'traslados' && (Calc.enTramos(v) || !Calc.usa(v, 'avion', 'tren', 'ave'))) && !(k === 'coche' && !Calc.usa(v, 'alquiler', 'avion', 'tren', 'ave'))
-  && !(k === 'tematico' && !(window.Temas && Temas.tema(v))) && !(k === 'naturaleza' && v.quiereRutas === false));
+  && !(k === 'tematico' && !(window.Temas && Temas.tema(v))) && !(k === 'naturaleza' && v.quiereRutas === false) && !(k === 'comida' && v.quiereComida === false));
 function vViaje() {
   const v = viaje(); if (!v) return vInicio();
   if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
@@ -320,8 +317,7 @@ function tTematico(v) {
     <button class="btn sec peq" data-act="editar">Cambiar temática</button></div><div style="margin-top:14px">${sel}
     ${dest_.length ? `<h3>⭐ Imprescindibles en ${esc(dest)}</h3><div class="proveedores">${tarj}</div>` : (dest ? `<div class="info">No tengo una selección propia para ${esc(dest)} en esta temática; usa las búsquedas de abajo, que se adaptan a cualquier destino.</div>` : '')}
     ${dest ? grupos : '<div class="aviso">Añade un destino en el cuestionario para afinar las búsquedas.</div>'}</div></div>
-    ${dest && window.Ideas ? window.Ideas.panel(v) : ''}
-    ${dest ? panelInvestigar('invTema') : ''}
+    ${dest ? ClaudeCopia.panel('ideas') : ''}
     <div class="dos-col"><div class="panel"><h3 style="margin-top:0">💡 Sugerencias</h3><ul style="line-height:1.7">${t.ideas.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>
     ${t.destinos.length ? `<div class="panel"><h3 style="margin-top:0">🧭 Otros destinos para esta temática</h3><div class="chips">${t.destinos.map(d => `<span class="chip" data-act="temaNuevo" data-k="${v.tematica}" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div><p class="sub" style="font-size:12px">Pulsa uno para crear un nuevo viaje temático con ese destino.</p></div>` : ''}</div>`;
 }
@@ -770,35 +766,6 @@ function montarViaje() {
   if (S.tab === 'ruta') setTimeout(() => pintarMapa(v), 30);
 }
 
-// ------------------------------------------------------------------ Chollos
-function vChollos() {
-  const provs = Proveedores.chollos(DB.viajes[0]);
-  return `<div class="cabecera"><div><h1>Chollos e ideas</h1><div class="sub">¿No sabes a dónde ir? Ofertas recientes, errores de tarifa y buscadores sin destino fijo.</div></div>
-    <button class="btn sec" data-act="recargarChollos">⟳ Actualizar</button></div>
-    <h2>Buscar destino por precio</h2><div class="proveedores">${provs.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta naranja">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">Abrir</button></div></div>`).join('')}</div>
-    <h2>Viajes temáticos</h2><p class="sub">Elige una temática y un destino recomendado para empezar un viaje con búsquedas a medida.</p>
-    ${Object.entries(Temas.TEMAS).map(([k, t]) => `<div style="margin-bottom:10px"><b>${t.emoji} ${esc(t.nombre)}</b><div class="chips" style="margin-top:6px">${t.destinos.map(d => `<span class="chip" data-act="temaNuevo" data-k="${k}" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div></div>`).join('')}
-    <h2>Ofertas recientes</h2><div id="listaChollos"><span class="cargando"></span> Buscando chollos…</div>`;
-}
-async function cargarChollos(force) {
-  const el = $('#listaChollos'); if (!el) return;
-  if (!S.chollos || force) S.chollos = await bridge.deals(aj().feeds).catch(e => ({ items: [], errores: [e.message] }));
-  const { items, errores } = S.chollos;
-  el.innerHTML = (errores.length ? `<div class="aviso">No se pudieron leer algunas fuentes: ${esc(errores.join(' · '))}</div>` : '') +
-    (items.length ? `<div class="tarjetas">${items.slice(0, 40).map(c => `<div class="tarjeta chollo clic" data-act="abrir" data-url="${esc(c.enlace)}" data-titulo="Chollo">
-      ${c.imagen ? `<img src="${esc(c.imagen)}" alt="" loading="lazy">` : ''}<h3 style="font-size:15px">${esc(c.titulo)}</h3>
-      ${c.precio ? `<div class="precio">${esc(c.precio)}</div>` : ''}<div class="meta">${esc(c.resumen)}</div>
-      <div class="fuente">${esc(c.fuente)} · ${c.fecha ? new Date(c.fecha).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div>
-      <div class="acciones" style="margin-top:8px"><button class="btn peq" data-act="cholloViaje" data-i="${items.indexOf(c)}">➕ Crear viaje con este chollo</button></div></div>`).join('')}</div>` : '<p class="sub">No hay ofertas que mostrar ahora mismo.</p>');
-}
-ACT.recargarChollos = () => { $('#listaChollos').innerHTML = '<span class="cargando"></span> Buscando chollos…'; cargarChollos(true); };
-ACT.cholloViaje = (el, e) => {
-  e.stopPropagation();
-  const c = S.chollos.items[+el.dataset.i];
-  nuevoViaje(); S.borrador.nombre = c.titulo.slice(0, 80); S.borrador.notas = 'Chollo: ' + c.titulo + '\n' + c.enlace; render();
-};
-
-// ------------------------------------------------------------------ Ajustes
 function vAjustes() {
   const a = aj();
   return `<div class="cabecera"><div><h1>Ajustes</h1><div class="sub">Preferencias por defecto y datos para los informes.</div></div></div>
@@ -808,17 +775,7 @@ function vAjustes() {
       <div class="campo"><label class="titulo">Combustible</label><select name="combustible">${Object.entries(Calc.COMB).map(([k, l]) => `<option value="${k}" ${a.combustible === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Ciudad de salida habitual</label><input type="text" name="origenHabitual" data-ac="1" autocomplete="off" value="${esc(a.origenHabitual || '')}"></div><div></div>
       <div class="campo completo"><h3>🌐 Navegador</h3><label class="chip"><input type="checkbox" name="navExterno" ${a.navExterno ? 'checked' : ''}>Abrir los buscadores y webs de reserva en mi navegador habitual (Chrome, Edge…) en lugar del navegador de la app</label><div class="ayuda">Útil si alguna web no funciona bien dentro de la app. En el navegador de la app también tienes el menú “🌐 Abrir en mi navegador”.</div></div>
-      <div class="campo completo"><h3>🤖 Búsqueda automática (“Búscalo por mí”)</h3><label class="titulo">Clave de SerpApi</label><input type="text" name="serpapiKey" value="${esc(a.serpapiKey || '')}" placeholder="Pega aquí tu clave (API key)">
-        <div class="ayuda">Permite que la app busque por ti hoteles, vuelos, actividades y restaurantes con precios reales (Google Hoteles, Google Flights y Google Maps). Plan gratuito: 250 búsquedas al mes. <a href="#" data-act="abrir" data-url="https://serpapi.com/users/sign_up" data-titulo="SerpApi">Crear cuenta gratis</a> · <a href="#" data-act="abrir" data-url="https://serpapi.com/manage-api-key" data-titulo="SerpApi">Ver mi clave</a></div></div>
-      <div class="campo"><label class="titulo">Precio medio desayuno / comida / cena (€ por persona)</label><div class="fila"><input type="number" step="0.5" name="precioDesayuno" value="${a.precioDesayuno ?? 4}"><input type="number" step="0.5" name="precioComida" value="${a.precioComida ?? 16}"><input type="number" step="0.5" name="precioCena" value="${a.precioCena ?? 12}"></div><div class="ayuda">Para estimar las comidas sin restaurante asignado.</div></div><div></div>
-      <div class="campo"><label class="titulo">Billete de metro / tren / autobús (€ por persona)</label><div class="fila"><input type="number" step="0.05" name="precioMetro" value="${a.precioMetro ?? 1.7}" title="Metro"><input type="number" step="0.05" name="precioTren" value="${a.precioTren ?? 3.5}" title="Tren / cercanías"><input type="number" step="0.05" name="precioBus" value="${a.precioBus ?? 2}" title="Autobús"></div><div class="ayuda">Metro · tren · autobús. Se usan en los tramos de transporte público (puedes cambiarlos en cada tramo).</div></div><div></div>
-      <div class="campo"><label class="titulo">Taxi: bajada de bandera (€)</label><input type="number" step="0.1" name="taxiBajada" value="${a.taxiBajada ?? 4}"></div>
-      <div class="campo"><label class="titulo">Taxi: precio por km (€)</label><input type="number" step="0.05" name="taxiKm" value="${a.taxiKm ?? 1.2}"><div class="ayuda">Para estimar traslados en taxi.</div></div>
-      <div class="campo completo"><h3>Datos de contacto (para el informe del agente)</h3></div>
-      <div class="campo"><label class="titulo">Nombre</label><input type="text" name="nombreContacto" value="${esc(a.nombreContacto)}"></div>
-      <div class="campo"><label class="titulo">Teléfono</label><input type="text" name="telefono" value="${esc(a.telefono)}"></div>
       <div class="campo"><label class="titulo">Correo</label><input type="text" name="email" value="${esc(a.email)}"></div><div></div>
-      <div class="campo completo"><h3>Fuentes de chollos (RSS)</h3><textarea name="feeds" style="min-height:90px">${esc(a.feeds.map(f => f.nombre + ' | ' + f.url).join('\n'))}</textarea><div class="ayuda">Una por línea: Nombre | dirección del feed RSS.</div></div>
     </form><div class="acciones" style="margin-top:14px"><button class="btn" data-act="guardarAj">💾 Guardar ajustes</button></div></div>
     <div class="panel"><h3>Copia de seguridad</h3><p class="sub">Tus viajes se guardan solo en este PC. Haz copias para no perderlos o pasarlos a otro equipo.</p>
     <div class="acciones"><button class="btn sec" data-act="exportarDatos">⬇ Exportar copia</button><button class="btn sec" data-act="importarDatos">⬆ Restaurar copia</button></div><p class="sub" id="rutaDatos" style="font-size:12px"></p></div>`;
@@ -826,7 +783,7 @@ function vAjustes() {
 ACT.guardarAj = async () => {
   const d = Object.fromEntries(new FormData($('#fAj')));
   d.navExterno = !!d.navExterno; d.consumo = +d.consumo || 8; d.precioComb = +String(d.precioComb || '').replace(',', '.') || 1.29; d.taxiBajada = +d.taxiBajada || 4; ['precioMetro', 'precioTren', 'precioBus'].forEach(k => { d[k] = d[k] === '' || d[k] == null ? undefined : +String(d[k]).replace(',', '.'); }); ['precioDesayuno', 'precioComida', 'precioCena'].forEach(k => { d[k] = +d[k] || 0; }); d.taxiKm = +d.taxiKm || 1.2; d.serpapiKey = (d.serpapiKey || '').trim();
-  d.feeds = d.feeds.split('\n').map(l => l.split('|').map(s => s.trim())).filter(p => p.length === 2 && /^https?:\/\//.test(p[1])).map(([nombre, url]) => ({ nombre, url }));
+  delete d.feeds; delete d.serpapiKey;
   DB.ajustes = Object.assign({ desplegables: DB.ajustes.desplegables }, d); S.chollos = null; await guardar(); toast('💾 Ajustes guardados');
 };
 ACT.exportarDatos = async () => { if (await bridge.backupExport()) toast('Copia exportada'); };
@@ -877,7 +834,7 @@ function migrar21() {
   DB.migrado21 = true; guardar();
 }
 
-// v2.5: precios medios por defecto de desayuno / comida / cena = 4 / 16 / 12 € (solo se cambian los que aún tenían los valores antiguos)
+// v2.5: precios medios por defecto de desayuno / comida / cena = 4 / 14 / 12 € (solo se cambian los que aún tenían los valores antiguos)
 function migrar25() {
   if (DB.migrado25) return;
   const a = DB.ajustes, ant = { precioDesayuno: 6, precioComida: 18, precioCena: 22 }, nuevo = { precioDesayuno: 4, precioComida: 16, precioCena: 12 };
@@ -886,10 +843,17 @@ function migrar25() {
   DB.migrado25 = true; guardar();
 }
 
+// v2.9: comida por defecto 14 € (si seguía en 16) y sin clave de SerpApi ni fuentes RSS
+function migrar29() {
+  if (DB.migrado29) return;
+  const a = DB.ajustes; if (+a.precioComida === 16) a.precioComida = 14; delete a.serpapiKey; delete a.feeds;
+  DB.migrado29 = true; guardar();
+}
+
 // ------------------------------------------------------------------ Arranque
 (async function init() {
   DB = await bridge.load();
   DB.viajes = DB.viajes || []; DB.ajustes = DB.ajustes || {}; DB.cache = DB.cache || {};
-  migrar17(); migrar21(); migrar25();
+  migrar17(); migrar21(); migrar25(); migrar29();
   render();
 })();

@@ -2,18 +2,20 @@
 /* global bridge, ACT, S, DB, viaje, guardar, render, esc, uid, toast, errMsg, $, Calc, ProvUtil, Temas, geocode, overpass, distKm, ptoDe, aj, destActual */
 
 const AUTO = {}; // resultados en memoria por viaje/pestaña/destino
-const tieneClave = () => !!(aj().serpapiKey || '').trim();
+const tieneClave = () => false; // sin claves ni APIs de pago: se usa «Copiar para Claude» (claude.js)
 const autoKey = tab => viaje().id + '|' + tab + '|' + (destActual(viaje()) || '');
 
 const SERV_RE = { piscina: /piscina|pool/i, wifi: /wi-?fi|internet/i, spa: /spa|bienestar|sauna/i, desayuno: /desayuno|breakfast/i, parking: /aparcamiento|parking/i, chimenea: /chimenea|fireplace/i, bano: /baño privado|private bath/i };
 const ACT_CATS = { atracciones: ['🏛️ Atracciones', 'atracciones turísticas'], museos: ['🖼️ Museos', 'museos'], guiadas: ['🧭 Visitas guiadas', 'visitas guiadas tours'], parques: ['🎢 Parques temáticos', 'parque temático parque de atracciones'], espectaculos: ['🎭 Espectáculos', 'teatro espectáculos'], escape: ['🔐 Escape rooms', 'escape room'], terror: ['🎃 Pasajes del terror', 'pasaje del terror casa del terror'], lugares: ['📍 Lugares de interés', 'lugares de interés monumentos miradores'] };
 
-function avisoClave(que) {
-  return `<div class="info">🔑 Para que la app busque ${que} <b>con precios reales</b> necesita una clave gratuita de <b>SerpApi</b> (250 búsquedas al mes gratis). Ponla en <a href="#" data-act="irAjustes">Ajustes</a>; ahí tienes el enlace para conseguirla.</div>`;
-}
+function avisoClave() { return ''; }
 
 // ---------- Panel común
 function panelAuto(tab) {
+  if (tab === 'comida') return ClaudeCopia.panel('comida');
+  return ClaudeCopia.panel(tab) + panelAutoGratis(tab);
+}
+function panelAutoGratis(tab) {
   const v = viaje(); const r = AUTO[autoKey(tab)];
   const txt = { coche: 'coches de alquiler', alojamiento: 'alojamientos', vuelos: 'vuelos', actividades: 'actividades y entradas', comida: 'restaurantes en Tripadvisor y Google Maps' }[tab];
   let extra = '';
@@ -25,11 +27,7 @@ function panelAuto(tab) {
       <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Servicios ${(v.servicios || []).length ? '(' + (v.serviciosModo === 'obligatorio' ? 'obligatorios' : 'preferentes') + ')' : ''}</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
       <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
-      <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (el que elegiste en el cuestionario)</label><div class="chips"><span class="etiqueta naranja">${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(' · ')}</span><label class="chip"><input type="checkbox" name="fotros" ${f.otros ? 'checked' : ''}>Mostrar también otros tipos</label></div></div></div>
-      <div class="fila" style="margin-top:12px;flex-wrap:wrap"><input type="text" id="alojNombre" placeholder="🔎 Buscar un alojamiento por su nombre (o parte del nombre)" style="flex:3" value="${esc(S.alojNombre || '')}">
-      <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="alojFinde" ${(S.alojFinde ?? (ida === 5 || ida === 6)) ? 'checked' : ''}>Escapada de fin de semana</label>
-      <button class="btn borde" style="flex:0 0 auto" data-act="autoNombre">Buscar por nombre</button></div>
-      <div class="sub" style="font-size:12px;margin-top:6px">Si no tiene disponibilidad en tus fechas, la app buscará los días ${'o fines de semana'} más cercanos con hueco (usa hasta 6 búsquedas).</div></div>`;
+      <div class="campo" style="grid-column:span 3"><label class="titulo">Tipo de alojamiento (el que elegiste en el cuestionario)</label><div class="chips"><span class="etiqueta naranja">${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(' · ')}</span><label class="chip"><input type="checkbox" name="fotros" ${f.otros ? 'checked' : ''}>Mostrar también otros tipos</label></div></div></div></div>`;
   }
   if (tab === 'actividades') {
     const sel = v.autoActCats || (v.tematica === 'terror' ? ['atracciones', 'guiadas', 'escape', 'terror'] : v.tematica === 'misterio' ? ['guiadas', 'escape', 'lugares', 'espectaculos'] : ['atracciones', 'museos', 'guiadas']);
@@ -39,12 +37,12 @@ function panelAuto(tab) {
       <div class="chips" id="autoCats" style="margin:0 0 10px">${Object.entries(ACT_CATS).map(([k, [l]]) => `<label class="chip"><input type="checkbox" value="${k}" ${sel.includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div>`;
   }
   if (tab === 'vuelos') extra = VuelosWeb.panelOpciones(v);
-  const nota = { coche: tieneClave() ? 'Busca en Google Maps agencias de alquiler en el punto de recogida (aeropuerto, estación o ciudad) con valoración, teléfono y dirección, y compara el precio total con tasas y seguros.' : 'Sin clave: busca agencias de alquiler cercanas en OpenStreetMap y compara precios totales en un clic.', alojamiento: tieneClave() ? 'Busca en Google Hoteles con tus fechas, personas, tipos de alojamiento, precio y servicios.' : 'Sin clave: busca alojamientos cercanos con teléfono y web en OpenStreetMap (sin precios).',
+  const nota = { coche: tieneClave() ? 'Busca en Google Maps agencias de alquiler en el punto de recogida (aeropuerto, estación o ciudad) con valoración, teléfono y dirección, y compara el precio total con tasas y seguros.' : 'Busca agencias de alquiler cercanas en OpenStreetMap y compara precios totales en un clic.', alojamiento: tieneClave() ? 'Busca en Google Hoteles con tus fechas, personas, tipos de alojamiento, precio y servicios.' : 'Busca alojamientos cercanos con teléfono y web en OpenStreetMap (sin precios).',
     vuelos: 'Busca en Google Flights los vuelos más baratos para tus fechas y tu grupo (también días cercanos y otros aeropuertos), marca los chollos y te deja compararlos en otras webs.',
-    actividades: tieneClave() ? 'Busca en Google Maps lugares, tours y espectáculos con valoración, precio, teléfono y dirección.' : 'Sin clave: busca museos, atracciones y escape rooms cercanos en OpenStreetMap.',
+    actividades: tieneClave() ? 'Busca en Google Maps lugares, tours y espectáculos con valoración, precio, teléfono y dirección.' : 'Busca museos, atracciones y escape rooms cercanos en OpenStreetMap.',
     comida: 'Busca primero en Tripadvisor (valoraciones de viajeros) y lo completa con Google Maps: rango de precios, teléfono, dirección y distancia.' }[tab];
   return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-    <div><h3 style="margin-top:0">🤖 Búscalo por mí</h3><div class="sub">${nota} Tú decides: aprueba las que te gusten y se añaden a tu viaje.</div></div>
+    <div><h3 style="margin-top:0">🤖 Búsqueda automática gratuita</h3><div class="sub">${nota} Tú decides: aprueba las que te gusten y se añaden a tu viaje.</div></div>
     <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch"><button class="btn" data-act="autoBuscar" data-tab="${tab}">🔍 Buscar ${txt}</button>${tab === 'alojamiento' ? '<button class="btn borde" data-act="quehoteles" title="Abre Quehoteles.com con tu destino, fechas y viajeros para reservar">🏨 Ver y reservar en Quehoteles.com</button>' : ''}</div></div>${extra}
     ${tab === 'comida' && !tieneClave() ? avisoClave('restaurantes con precios') : ''}
     <div id="autoRes">${r ? pintarAuto(tab, r) : ''}</div></div>`;
@@ -625,10 +623,4 @@ async function autoInvestigar(v, tipo) {
   items.sort((a, b) => a.orden - b.orden);
   return { items: items.slice(0, 24), fuente: 'YouTube, blogs y artículos', nota: '“' + q.web + '”' };
 }
-function panelInvestigar(tipo) {
-  const r = AUTO[autoKey(tipo)];
-  return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-    <div><h3 style="margin-top:0">🔎 Investigar en YouTube, blogs y artículos</h3><div class="sub">La app busca en vídeos, blogs de viajes y artículos las ${tipo === 'invNat' ? 'rutas y rincones naturales' : 'visitas y lugares'} más recomendados según tus filtros. Aprueba las que te interesen.</div></div>
-    <button class="btn" data-act="autoBuscar" data-tab="${tipo}">🔎 Investigar</button></div>
-    ${tieneClave() ? '' : avisoClave('en YouTube, blogs y artículos')}<div id="autoRes">${r ? pintarAuto(tipo, r) : ''}</div></div>`;
-}
+function panelInvestigar(tipo) { return ClaudeCopia.panel(tipo === 'invNat' ? 'naturaleza' : 'ideas'); }

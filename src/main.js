@@ -244,23 +244,6 @@ async function overpassRed(q) {
   throw new Error('OSM_SATURADO: los servidores de OpenStreetMap están saturados ahora mismo (' + ultimo + '). Inténtalo en unos minutos o usa los buscadores de abajo');
 }
 
-// Búsquedas automáticas (SerpApi: Google Hoteles, Google Flights, Google Maps)
-async function serpSearch(params) {
-  const key = ((loadData().ajustes || {}).serpapiKey || '').trim();
-  if (!key) throw new Error('SIN_CLAVE');
-  const qs = new URLSearchParams({ ...params, api_key: key, hl: params.hl || 'es', gl: params.gl || 'es' });
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 60000);
-  try {
-    const r = await fetch('https://serpapi.com/search.json?' + qs.toString(), { signal: ctrl.signal, headers: { 'User-Agent': UA_APP } });
-    const j = await r.json().catch(() => ({}));
-    if (j.error) {
-      if (/hasn't returned any results/i.test(j.error)) return { vacio: true };
-      throw new Error(/Invalid API key/i.test(j.error) ? 'La clave de SerpApi no es válida. Revísala en Ajustes.' : /run out of searches/i.test(j.error) ? 'Se han agotado las búsquedas del mes en tu cuenta de SerpApi.' : j.error);
-    }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return j;
-  } finally { clearTimeout(t); }
-}
 
 // Foto de un alojamiento sin clave de SerpApi: imagen de portada de su web (og:image), la de Wikidata o la de Wikimedia Commons
 async function fotoAloj({ web, wikidata, commons }) {
@@ -521,33 +504,6 @@ async function fuelPrices() {
   }
 }
 
-// Lector de RSS de chollos de viaje
-function parseRss(xml, fuente) {
-  const items = [];
-  const get = (s, tag) => { const m = s.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i')); return m ? m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : ''; };
-  for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)) {
-    const s = m[0];
-    const desc = get(s, 'description');
-    const img = (s.match(/<media:content[^>]+url="([^"]+)"/i) || s.match(/<enclosure[^>]+url="([^"]+)"/i) || desc.match(/<img[^>]+src="([^"]+)"/i) || [])[1] || '';
-    const precio = (get(s, 'title') + ' ' + desc).match(/(\d{1,5}(?:[.,]\d{1,2})?)\s?€/);
-    items.push({
-      fuente, titulo: get(s, 'title').replace(/&#8211;/g, '–').replace(/&#8217;/g, '’').replace(/&amp;/g, '&'),
-      enlace: get(s, 'link'), fecha: get(s, 'pubDate'),
-      resumen: desc.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&#8230;|\[&#8230;\]/g, '…').replace(/\s+/g, ' ').slice(0, 260),
-      imagen: img, precio: precio ? precio[1] + ' €' : ''
-    });
-  }
-  return items;
-}
-
-async function deals(feeds) {
-  const results = await Promise.allSettled(feeds.map(async f => parseRss(await httpGet(f.url), f.nombre)));
-  const items = []; const errores = [];
-  results.forEach((r, i) => r.status === 'fulfilled' ? items.push(...r.value) : errores.push(feeds[i].nombre + ': ' + r.reason.message));
-  items.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-  return { items, errores };
-}
-
 // ---------- Exportación de informes ----------
 async function exportPdf(html, nombre, opts) {
   const { canceled, filePath } = await dialog.showSaveDialog(mainWin, { title: 'Guardar informe en PDF', defaultPath: nombre + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
@@ -606,7 +562,6 @@ ipcMain.handle('external:open', (_e, url) => shell.openExternal(bookingSeguro(ur
 ipcMain.handle('clipboard:write', (_e, t) => { clipboard.writeText(t); return true; });
 ipcMain.handle('http:json', (_e, url) => httpGet(url, { json: true }));
 ipcMain.handle('osm:overpass', (_e, q) => overpass(q));
-ipcMain.handle('serp:search', (_e, p) => serpSearch(p));
 // ---------- Vuelos: Google Flights sin clave (ventana oculta)
 const VW = require('./vuelos-web');
 async function unaBusquedaVuelos(b) {
@@ -638,7 +593,6 @@ ipcMain.handle('carta:buscar', (_e, q) => buscarCarta(q || {}));
 ipcMain.handle('web:texto', (_e, u) => webTexto(u));
 ipcMain.handle('foto:aloj', (_e, q) => fotoAloj(q || {}));
 ipcMain.handle('fuel:prices', (_e, force) => { if (force) { const d = loadData(); if (d.cache) delete d.cache.fuel; saveData(d); } return fuelPrices(); });
-ipcMain.handle('deals:get', (_e, feeds) => deals(feeds));
 ipcMain.handle('export:pdf', (_e, html, nombre, opts) => exportPdf(html, nombre, opts));
 ipcMain.handle('export:docx', (_e, report, nombre) => exportDocx(report, nombre));
 ipcMain.handle('export:print', (_e, html) => printHtml(html));
