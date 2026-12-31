@@ -325,6 +325,7 @@ function enlacesReserva(v, it) {
   const g = Calc.grupo(v), f = vp.ida && vp.vuelta;
   const out = [{ nombre: 'Booking.com', url: Calc.urlBooking(vp, ss), nota: 'Se abre ya rellenado: ' + (f ? Calc.fecha(vp.ida) + ' → ' + Calc.fecha(vp.vuelta) + ', ' : '') + Calc.txtGrupo(v) + ', ' + g.habs + (g.habs > 1 ? ' habitaciones' : ' habitación') }];
   out.push({ nombre: 'Quehoteles.com', quehoteles: dest.split(',')[0] || dest, vp, nota: 'Muchos alojamientos: se abre con tu destino, fechas y viajeros para buscar y reservar' });
+  const cq = window.Conocidos && Conocidos.codigos().find(x => /quehoteles/i.test(x.sitio)); if (cq) out.push({ nombre: 'Código de creador para Quehoteles: ' + cq.codigo, tel: cq.codigo, copiaTxt: '📋 Copiar código', nota: cq.descuento + ' (sin verificar): pégalo al pagar en Quehoteles y comprueba que baja el precio' });
   (it.ofertas || []).forEach(o => {
     const url = Calc.completarEnlace(vp, o.url), directo = url !== o.url || /booking\.com|airbnb\./.test(url);
     out.push({ nombre: o.fuente + (o.oficial ? ' (web oficial)' : ''), url, precio: o.total || (o.noche ? o.noche * Math.max(1, Calc.noches(vp)) : null),
@@ -339,9 +340,9 @@ ACT.reservarAloj = el => {
   const v = viaje(), it = (v.items || []).find(i => i.id === el.dataset.id); if (!it) return toast('No encuentro ese alojamiento en tu viaje');
   const ops = enlacesReserva(v, it);
   const m = modal(`<h2>🛎️ Reservar ${esc(it.concepto)}</h2><p class="sub">${v.ida ? 'Del ' + Calc.fecha(v.ida) + ' al ' + Calc.fecha(v.vuelta) + ' · ' : ''}${esc(Calc.txtGrupo(v))}. Elige dónde reservar: se abre en el navegador de la app para que completes la reserva y el pago tú mismo.</p>
-    <table class="tabla"><tbody>${ops.map((o, k) => `<tr><td><b>${esc(o.nombre)}</b><div class="sub" style="font-size:12px">${esc(o.nota || '')}</div></td><td class="num">${o.precio ? Calc.eur(o.precio) : ''}</td><td class="num">${o.tel ? `<button class="btn sec peq" data-k="${k}">📋 Copiar teléfono</button>` : `<button class="btn peq" data-k="${k}">Reservar aquí</button>`}</td></tr>`).join('')}</tbody></table>
+    <table class="tabla"><tbody>${ops.map((o, k) => `<tr><td><b>${esc(o.nombre)}</b><div class="sub" style="font-size:12px">${esc(o.nota || '')}</div></td><td class="num">${o.precio ? Calc.eur(o.precio) : ''}</td><td class="num">${o.tel ? `<button class="btn sec peq" data-k="${k}">${o.copiaTxt || '📋 Copiar teléfono'}</button>` : `<button class="btn peq" data-k="${k}">Reservar aquí</button>`}</td></tr>`).join('')}</tbody></table>
     <div class="acciones" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">✅ Ya lo he reservado</button></div>`);
-  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const o = ops[+b.dataset.k]; if (o.tel) { bridge.copy(o.tel); toast('📋 Teléfono copiado'); } else if (o.quehoteles != null) abrirQuehoteles(o.vp, o.quehoteles); else bridge.openBrowser(o.url, 'Reservar ' + it.concepto); });
+  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const o = ops[+b.dataset.k]; if (o.tel) { bridge.copy(o.tel); toast(o.copiaTxt ? '📋 Código copiado' : '📋 Teléfono copiado'); } else if (o.quehoteles != null) abrirQuehoteles(o.vp, o.quehoteles); else bridge.openBrowser(o.url, 'Reservar ' + it.concepto); });
   m.querySelector('[data-r="0"]').onclick = () => m.remove();
   m.querySelector('[data-r="1"]').onclick = async () => {
     v.items.filter(i => i.cat === 'alojamiento' && i.id !== it.id && i.estado === 'elegida').forEach(i => { i.estado = 'opcion'; });

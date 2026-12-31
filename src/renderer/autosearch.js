@@ -222,7 +222,17 @@ function tarjetaAloj(i, v) {
         <div class="aloj-precio"><div class="sub" style="font-size:12px">${n} noche${n > 1 ? 's' : ''}, ${g.adultos} adulto${g.adultos > 1 ? 's' : ''}${g.ninos ? ', ' + g.ninos + ' niño' + (g.ninos > 1 ? 's' : '') : ''}</div>
           ${i.precio != null ? `<div>${i.precioAntes && i.precioAntes > i.precio ? `<s class="aloj-tachado">${Calc.eur(i.precioAntes)}</s> ` : ''}<span class="aloj-importe">${Calc.eur(i.precio)}</span></div>${i.noche ? `<div class="sub" style="font-size:12px">${Calc.eur(i.noche)} / noche</div>` : ''}<div class="sub" style="font-size:12px">${i.sinTasas ? 'Sin impuestos ni cargos' : 'Incluye impuestos y cargos'}</div>` : `<div class="sub">${esc(i.precioTxt || 'Precio: consúltalo')}</div>`}
           ${(i.ofertasWeb || []).length ? i.ofertasWeb.slice().sort((a, b) => (a.total || 1e9) - (b.total || 1e9)).map((o, k) => `<button class="btn ${k ? 'sec peq' : 'aloj-ver'}" style="${k ? 'margin-top:4px' : ''}" data-act="abrir" data-url="${esc(o.url)}" data-titulo="${esc(i.nombre)} en ${esc(o.fuente)}">${k ? '' : 'Ver oferta · '}${esc(o.fuente)}${o.total ? ' ' + Calc.eur(o.total) : ''} ›</button>`).join('') : `<button class="btn aloj-ver" data-act="abrir" data-url="${esc(urlB)}" data-titulo="${esc(i.nombre)} en Booking">Ver disponibilidad ›</button>`}</div></div>
+      ${lineaCodigoQH(i)}
       <div class="acciones" style="margin-top:8px;flex-wrap:wrap">${acciones}${i.ta ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(i.ta)}" data-titulo="Tripadvisor">🦉 Opiniones</button>` : ''}</div></div></div>`;
+}
+// Idea 12: precio de Quehoteles con el código de creador frente a la oferta más barata de las demás webs
+function lineaCodigoQH(i) {
+  const of = i.ofertasWeb || [], q = of.find(o => /^Quehoteles/.test(o.fuente) && o.total); if (!q || !window.Conocidos) return '';
+  const c = Conocidos.codigos().find(x => /quehoteles/i.test(x.sitio)); if (!c) return '';
+  const pc = +((/(\d+(?:[.,]\d+)?)\s*%/.exec(c.descuento) || [])[1] || 0).toString().replace(',', '.'), con = pc ? Math.round(q.total * (1 - pc / 100) * 100) / 100 : q.total;
+  const otras = of.filter(o => !/^Quehoteles/.test(o.fuente) && o.total).sort((a, b) => a.total - b.total)[0];
+  const cmp = otras ? (con < otras.total ? `<b style="color:var(--verde,#7bd88f)">${Calc.eur(otras.total - con)} más barato que ${esc(otras.fuente)}</b>` : `${Calc.eur(con - otras.total)} más caro que ${esc(otras.fuente)} (${Calc.eur(otras.total)})`) : 'sin otra web con precio para comparar';
+  return `<div class="sub" style="font-size:12px;margin-top:6px">🏷️ Quehoteles con el código <b>${esc(c.codigo)}</b> (${esc(c.descuento)}, sin verificar): ≈ <b>${Calc.eur(con)}</b> · ${cmp} <a href="#" data-act="copiar" data-texto="${esc(c.codigo)}">📋 Copiar código</a></div>`;
 }
 function enlacesOtrasWebs(v) {
   const d = destActual(v), vp = Calc.vParada(v, S.destSel || 0), loc = d.split(',')[0];

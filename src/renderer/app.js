@@ -253,7 +253,7 @@ ACT.guardarViaje = async () => {
 };
 
 // ------------------------------------------------------------------ Vista de viaje
-const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
+const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
 // Pestañas según lo elegido en el cuestionario: transporte(s), viaje temático, rutas de naturaleza
 const tabsDe = v => TABS.filter(([k]) => !(k === 'vuelos' && !Calc.usa(v, 'avion')) && !(k === 'trenes' && !Calc.usa(v, 'tren', 'ave')) && !(k === 'traslados' && (Calc.enTramos(v) || !Calc.usa(v, 'avion', 'tren', 'ave'))) && !(k === 'coche' && !Calc.usa(v, 'alquiler', 'avion', 'tren', 'ave'))
   && !(k === 'tematico' && !(window.Temas && Temas.tema(v))) && !(k === 'naturaleza' && v.quiereRutas === false));
@@ -261,7 +261,7 @@ function vViaje() {
   const v = viaje(); if (!v) return vInicio();
   if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
   const tabs = tabsDe(v).map(([k, l]) => [k, k === 'ruta' && Calc.usa(v, 'avion') && !Calc.usaCoche(v) ? '✈️ Distancia y vuelo' : l]).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
-  const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
+  const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
     <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
     <div class="acciones"><button class="btn" data-act="cambiosRapidos" title="Añadir días, paradas, cambiar vuelos o coche de alquiler sin rehacer nada">✏️ Cambios rápidos</button><button class="btn sec" data-act="editar">Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
@@ -765,6 +765,8 @@ ACT.restaurarEq = async () => { const v = viaje(); v.equipajeQuitados = []; awai
 function montarViaje() {
   const v = viaje(); if (!v) return;
   if (S.tab === 'resumen') cargarTiempo(v);
+  if (S.tab === 'guia') Mas.montarGuia(v);
+  if (S.tab === 'reservas' && (v.items || []).some(i => i.cat === 'alojamiento' && i.estado === 'elegida') && v.controlPrecios !== hoy() && !S.ctrlAuto) { S.ctrlAuto = true; const b = document.querySelector('[data-act=comprobarPrecios]'); if (b && (!v.controlPrecios || (new Date(hoy()) - new Date(v.controlPrecios)) / 86400000 >= 2)) ACT.comprobarPrecios(b); }
   if (S.tab === 'ruta') setTimeout(() => pintarMapa(v), 30);
 }
 

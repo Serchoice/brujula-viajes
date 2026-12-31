@@ -584,6 +584,20 @@ async function printHtml(html) {
 }
 
 // ---------- IPC ----------
+// Documentos del viaje (billetes, reservas…): se copian a la carpeta de datos de la app
+ipcMain.handle('docs:add', async (_e, viajeId) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, { title: 'Añadir documentos al viaje', properties: ['openFile', 'multiSelections'] });
+  if (canceled || !filePaths.length) return [];
+  const dir = require('path').join(app.getPath('userData'), 'documentos', String(viajeId).replace(/[^\w-]/g, '_')); require('fs').mkdirSync(dir, { recursive: true });
+  return filePaths.map(f => { const base = require('path').basename(f), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dest = require('path').join(dir, id + '-' + base);
+    require('fs').copyFileSync(f, dest); return { id, nombre: base, ruta: dest, tam: require('fs').statSync(dest).size, fecha: new Date().toISOString().slice(0, 10) }; });
+});
+ipcMain.handle('docs:open', (_e, ruta) => { const base = require('path').join(app.getPath('userData'), 'documentos'); if (!String(ruta).startsWith(base)) return 'ruta no válida'; return shell.openPath(ruta); });
+ipcMain.handle('docs:del', (_e, ruta) => { const base = require('path').join(app.getPath('userData'), 'documentos'); if (String(ruta).startsWith(base)) { try { require('fs').unlinkSync(ruta); } catch { /* ya no existe */ } } return true; });
+ipcMain.handle('ics:save', async (_e, texto, nombre) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWin, { title: 'Guardar calendario del viaje', defaultPath: String(nombre || 'viaje').replace(/[\\/:*?"<>|]/g, '') + '.ics', filters: [{ name: 'Calendario (.ics)', extensions: ['ics'] }] });
+  if (canceled || !filePath) return null; require('fs').writeFileSync(filePath, texto, 'utf8'); return filePath;
+});
 ipcMain.handle('data:load', () => loadData());
 ipcMain.handle('data:save', (_e, d) => saveData(d));
 ipcMain.handle('data:path', () => dataFile());
