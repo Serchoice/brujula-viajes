@@ -57,8 +57,23 @@ function textoDe(abs, ext) {
   return '';
 }
 
-function escanear(base, { maxArchivos = 400, maxProf = 5, maxTexto = 3500, maxTotal = 14000 } = {}) {
+// Texto de un PDF con texto (no escaneado) con pdf.js; solo las primeras páginas
+async function textoPdf(abs, maxPag = 12) {
+  try {
+    if (fs.statSync(abs).size > 20e6) return '';
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(abs)), useSystemFonts: true, verbosity: 0 }).promise;
+    let t = '';
+    for (let i = 1; i <= Math.min(doc.numPages, maxPag) && t.length < 6000; i++) {
+      const c = await (await doc.getPage(i)).getTextContent(); let y = null;
+      t += c.items.map(it => { const salto = y !== null && Math.abs(it.transform[5] - y) > 2; y = it.transform[5]; return (salto ? '\n' : '') + it.str; }).join('') + '\n';
+    }
+    return t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  } catch (e) { return ''; }
+}
+async function escanear(base, { maxArchivos = 400, maxProf = 5, maxTexto = 3500, maxTotal = 14000 } = {}) {
   const archivos = [], textos = {}; let total = 0, cortado = false;
+  const pdfs = [];
   const rec = (dir, prof) => {
     let es; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
     es.sort((a, b) => (a.isDirectory() - b.isDirectory()) || a.name.localeCompare(b.name, 'es'));
@@ -70,6 +85,7 @@ function escanear(base, { maxArchivos = 400, maxProf = 5, maxTexto = 3500, maxTo
       const ext = path.extname(d.name).toLowerCase(), rel = path.relative(base, abs).split(path.sep).join('/'); let st; try { st = fs.statSync(abs); } catch (e) { continue; }
       const f = { rel, nombre: d.name, tipo: tipoDe(ext), ext, tam: st.size, fecha: st.mtimeMs };
       archivos.push(f);
+      if (f.tipo === 'pdf') pdfs.push(f);
       if (['documento', 'hoja', 'enlace'].includes(f.tipo) && total < maxTotal) {
         const t = textoDe(abs, ext).replace(/[ \t]+/g, ' ').trim().slice(0, maxTexto);
         if (t) { textos[rel] = t; total += t.length; }
@@ -77,8 +93,9 @@ function escanear(base, { maxArchivos = 400, maxProf = 5, maxTexto = 3500, maxTo
     }
   };
   rec(base, 0);
+  for (const f of pdfs.slice(0, 15)) { if (total >= maxTotal) break; const t = (await textoPdf(path.join(base, f.rel))).slice(0, maxTexto); if (t) { textos[f.rel] = t; total += t.length; } }
   return { ruta: base, fecha: Date.now(), archivos, textos, cortado };
 }
 // Solo se abre lo que está dentro de la carpeta elegida
 const dentro = (base, rel) => { const abs = path.resolve(base, rel); return abs.startsWith(path.resolve(base) + path.sep) ? abs : null; };
-module.exports = { escanear, dentro, tipoDe, textoDocx, textoXlsx };
+module.exports = { escanear, textoPdf, dentro, tipoDe, textoDocx, textoXlsx };

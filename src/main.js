@@ -555,7 +555,7 @@ ipcMain.handle('material:elegir', async () => {
   const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() || undefined, { title: 'Elige la carpeta con el material del viaje', properties: ['openDirectory'] });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
-ipcMain.handle('material:escanear', (e, base) => { if (!base || !fs.existsSync(base)) return { error: 'No encuentro la carpeta (¿se ha movido?)' }; return Material.escanear(base); });
+ipcMain.handle('material:escanear', async (e, base) => { if (!base || !fs.existsSync(base)) return { error: 'No encuentro la carpeta (¿se ha movido?)' }; return Material.escanear(base); });
 ipcMain.handle('material:abrir', async (e, base, rel) => { const abs = rel ? Material.dentro(base, rel) : base; if (!abs || !fs.existsSync(abs)) return 'No encuentro el archivo'; return shell.openPath(abs); });
 // Hoja de fotogramas de un vídeo (para arrastrarla a Claude, que no ve vídeos): se carga el vídeo en una ventana oculta y se dibujan 9 instantes
 ipcMain.handle('material:fotogramas', async (e, base, rel) => {

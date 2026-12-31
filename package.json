@@ -48,7 +48,8 @@
   },
   "dependencies": {
     "docx": "^9.16.2",
-    "leaflet": "1.9"
+    "leaflet": "1.9",
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "electron": "^39.8.10",
