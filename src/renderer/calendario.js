@@ -42,7 +42,7 @@
     else v.vuelta = f;
     repintar();
   };
-  window.Calendario = { html };
+  window.Calendario = { html, get sugerir() { return sugerir; } };
   // Sugerencias para el agente: se guardan al salir del cuadro
   document.addEventListener('focusout', async e => { const t = e.target; if (t && t.matches && t.matches('textarea[data-sug]') && typeof viaje === 'function' && viaje()) { viaje().sugerenciaAgente = t.value; await guardar(); } });
 
@@ -52,20 +52,27 @@
   async function buscarOM(q, cc) {
     try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es&format=json' + (cc ? '&countryCode=' + cc : '') + '&name=' + encodeURIComponent(q)); return j.results || []; } catch { return []; }
   }
-  // Busca por el nombre tal cual y también sin tildes ni diéresis (Zurich = Zürich = Zúrich), en todo el mundo; en viajes nacionales salen primero los de España
+  // Parecido entre palabras sin tildes (distancia de edición); sirve para tolerar letras de más o de menos
+  const dist = (a, b) => { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; };
+  async function buscarNom(q) {
+    try { const j = await bridge.getJson('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&accept-language=es&featuretype=settlement&q=' + encodeURIComponent(q));
+      return (Array.isArray(j) ? j : []).map(x => { const a = x.address || {}; return { name: a.city || a.town || a.village || a.municipality || a.hamlet || x.name, admin1: a.state, admin2: a.province || a.county || a.state, country: a.country, country_code: (a.country_code || '').toUpperCase(), population: 0, id: 'n' + x.place_id }; }).filter(r => r.name); } catch { return []; }
+  }
+  // Busca sin distinguir tildes, mayúsculas ni diéresis (Mostoles = Móstoles, Zurich = Zürich) y tolera letras de más o de menos; en viajes nacionales salen primero los de España
   async function sugerir(q, nacional) {
     const k = (nacional ? 'es|' : '*|') + q.toLowerCase();
     if (cache[k]) return cache[k];
-    const q2 = sinTildes(q), variantes = [q]; if (q2 !== q) variantes.push(q2);
-    const tandas = await Promise.all(variantes.flatMap(x => [buscarOM(x, ''), ...(nacional ? [buscarOM(x, 'ES')] : [])]));
+    const q2 = sinTildes(q), n2 = q2.toLowerCase(), variantes = [q]; if (q2 !== q) variantes.push(q2);
+    const cortas = []; if (n2.length >= 4) cortas.push(q2.slice(0, n2.length - 1)); if (n2.length >= 5) cortas.push(q2.slice(0, 4));
+    const pet = [...variantes.flatMap(x => [buscarOM(x, ''), ...(nacional ? [buscarOM(x, 'ES')] : [])]), ...cortas.flatMap(x => nacional ? [buscarOM(x, 'ES'), buscarOM(x, '')] : [buscarOM(x, '')]), buscarNom(q2)];
     const todos = [], ids = new Set();
-    tandas.flat().forEach(r => { const id = r.id || (r.name + r.latitude); if (!ids.has(id)) { ids.add(id); todos.push(r); } });
-    // Si aun así no sale nada, se prueba con el principio de la palabra (por si falta o sobra alguna letra)
-    if (!todos.length && q2.length > 4) (await buscarOM(q2.slice(0, Math.max(3, q2.length - 2)), '')).forEach(r => todos.push(r));
-    const n2 = sinTildes(q).toLowerCase();
-    const punt = r => (nacional && r.country_code === 'ES' ? 1e9 : 0) + (sinTildes(r.name).toLowerCase().startsWith(n2) ? 5e8 : 0) + (r.population || 0);
+    (await Promise.all(pet)).flat().forEach(r => { const id = r.id || (r.name + r.latitude); if (!ids.has(id)) { ids.add(id); todos.push(r); } });
+    // Parecido: empieza igual (mejor), contiene la palabra o se diferencia en pocas letras
+    const sc = r => { const nm = sinTildes(r.name).toLowerCase(); if (nm.startsWith(n2)) return 3; if (nm.includes(n2)) return 2; const d = Math.min(dist(n2, nm), dist(n2, nm.slice(0, n2.length))); return d <= Math.max(1, Math.floor(n2.length / 4)) ? 1 : 0; };
+    const punt = r => sc(r) * 1e10 + (nacional && r.country_code === 'ES' ? 1e9 : 0) + (r.population || 0);
     const vistos = new Set(), out = [];
-    todos.sort((a, b) => punt(b) - punt(a)).forEach(r => {
+    todos.filter(r => sc(r) > 0).sort((a, b) => punt(b) - punt(a)).forEach(r => {
       const etq = r.country_code === 'ES' ? [r.name, r.admin2 || r.admin1].filter(Boolean).join(', ') : [r.name, r.admin1, r.country].filter(Boolean).join(', ');
       if (!vistos.has(etq)) { vistos.add(etq); out.push(etq); }
     });
