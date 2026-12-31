@@ -1,7 +1,6 @@
 /* Brújula Viajes · Cupones y descuentos del destino
-   Busca en Google (SerpApi) foros, webs de cupones, blogs, webs oficiales y publicaciones de redes indexadas,
-   lee las páginas, extrae códigos y promociones, y los clasifica por vigencia (vigente, probable, dudoso, caducado). */
-/* global bridge, ACT, S, viaje, guardar, render, esc, toast, errMsg, $, Calc, tieneClave, avisoClave, conTiempo, Temas */
+   «Copiar para Claude»: la app prepara la petición completa, Claude busca y verifica, y tú pegas su respuesta en el viaje (sin APIs ni claves). */
+/* global bridge, ACT, S, viaje, guardar, render, esc, toast, modal, confirmar, $, Calc, Temas, Conocidos */
 'use strict';
 
 const Cupones = (() => {
@@ -100,104 +99,41 @@ const Cupones = (() => {
     return catBusqueda || 'general';
   }
 
-  function consultas(v) {
-    const dests = (v.destinos || []).filter(Boolean);
-    const d0 = dests[0] || '';
-    const q = [];
-    for (const d of dests.slice(0, 3)) {
-      const n = `"${d.split(',')[0].trim()}"`;
-      q.push({ cat: 'alojamiento', q: `${n} (código descuento OR cupón OR "código promocional") (hotel OR alojamiento OR apartamento OR "casa rural" OR camping)` });
-      q.push({ cat: 'actividades', q: `${n} (código descuento OR cupón OR "código promocional" OR 2x1) (entradas OR tour OR excursión OR actividades OR museo)` });
-      if (d === d0) {
-        q.push({ cat: 'restaurantes', q: `${n} (cupón OR descuento OR 2x1 OR "código") (restaurante OR bar OR menú)` });
-        q.push({ cat: null, foro: true, q: `${n} (cupón OR "código descuento" OR 2x1 OR descuento) (site:reddit.com OR site:forocoches.com OR site:losviajeros.com OR site:tripadvisor.es OR site:mediavida.com OR site:minube.com)` });
-        q.push({ cat: null, q: `${n} (site:chollometro.com OR site:groupon.es OR site:atrapalo.com OR site:cuponation.es OR site:picodi.com)` });
-        q.push({ cat: null, redes: true, q: `${n} ("código descuento" OR "código promocional" OR cupón OR sorteo) (site:instagram.com OR site:facebook.com OR site:x.com OR site:tiktok.com)` });
-        q.push({ cat: 'general', q: `${n} ("tarjeta turística" OR "city card" OR "bono turístico" OR "pase turístico" OR "bono descuento") ${new Date().getFullYear()}` });
-      }
-    }
-    // Lo aprendido de creadores de viajes (p. ej. TikTok): códigos propios de cada creador en webs de reservas
-    const n0 = d0 ? `"${d0.split(',')[0].trim()}"` : '';
-    for (const c of ((window.Conocidos && Conocidos.codigos()) || [])) q.push({ cat: 'alojamiento', creadores: true, q: `"${c.sitio.replace(/\.com$/i, '')}" código descuento ${n0}`.trim() });
-    q.push({ cat: 'alojamiento', creadores: true, q: `${n0} "con mi código" OR "usa el código" OR "código descuento" alojamiento reservado (site:tiktok.com OR site:instagram.com OR site:youtube.com)`.trim() });
-    q.push({ cat: 'general', creadores: true, q: `viajeros tiktok "código" "% de descuento" extra reservar hoteles apartamentos ${n0} ${new Date().getFullYear()}`.replace(/\s+/g, ' ') });
-    const tema = window.Temas && window.Temas.tema ? window.Temas.tema(v) : null;
-    if (tema && d0) q.push({ cat: 'actividades', q: `${tema.nombre || ''} "${d0.split(',')[0]}" (código descuento OR cupón OR 2x1)`.replace(/\s+/g, ' ') });
-    // Lo que ya has elegido en tu viaje: cupones del propio establecimiento
-    const elegidos = Calc.unicos((v.items || []).filter(i => ['alojamiento', 'actividad', 'comida', 'coche'].includes(i.cat) && ['elegida', 'reservada'].includes(i.estado))).slice(0, 5);
-    for (const it of elegidos) q.push({ cat: it.cat === 'alojamiento' ? 'alojamiento' : it.cat === 'actividad' ? 'actividades' : it.cat === 'comida' ? 'restaurantes' : 'transporte', item: it.concepto, q: `"${String(it.concepto).slice(0, 60)}" (código descuento OR cupón OR "código promocional" OR promoción)` });
-    return q;
-  }
+  // ---------- «Copiar para Claude»: texto completo con tu viaje y lo que ya has elegido; Claude busca y tú pegas la respuesta
+  const RES = { alojamiento: 'alojamiento', actividad: 'actividades', comida: 'restaurantes', coche: 'coche de alquiler', tren: 'tren', vuelo: 'vuelos', traslado: 'traslados' };
+  function peticion(v) {
+    const dests = (v.destinos || []).filter(Boolean), ps = Calc.paradas(v), g = Calc.grupo(v), tema = window.Temas && Temas.tema ? Temas.tema(v) : null;
+    const elegidos = Calc.unicos((v.items || []).filter(i => RES[i.cat] && ['elegida', 'reservada', 'opcion'].includes(i.estado)));
+    const linea = i => `- ${RES[i.cat]} · ${i.concepto}${i.paradaNombre ? ' (' + i.paradaNombre + ')' : ''} · ${i.estado === 'reservada' ? 'YA RESERVADO' : i.estado === 'elegida' ? 'elegido, por reservar' : 'opción'}${i.proveedor ? ' · en ' + i.proveedor : ''}${+i.precio ? ' · ' + Calc.eur(+i.precio) + ' (' + (Calc.MODOS[i.modo] || '').toLowerCase() + ')' : ''}${i.url ? ' · ' + i.url : ''}`;
+    const cods = (window.Conocidos && Conocidos.codigos()) || [], alo = (window.Conocidos && Conocidos.alojamientos(v)) || [];
+    return `Necesito que busques en internet cupones, códigos de descuento y promociones REALES y VIGENTES para este viaje, y que me digas cuáles usar y cuánto ahorro. Hoy es ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}.
 
-  const usaSerp = v => !!v.cuponesSerp && tieneClave();
-  async function buscar(v, avance) {
-    const qs = consultas(v); if (!qs.length) throw new Error('Indica el destino del viaje en el cuestionario.');
-    const res = new Map();
-    let hechas = 0;
-    for (let i = 0; i < qs.length; i += 3) {
-      avance(`Buscando en Google, foros, webs de cupones y redes (${Math.min(i + 3, qs.length)}/${qs.length})…`);
-      await Promise.all(qs.slice(i, i + 3).map(async c => {
-        try {
-          // Por defecto, búsqueda gratuita (Bing/DuckDuckGo) que NO gasta consultas de SerpApi; SerpApi solo si lo activas
-          const j = usaSerp(v) ? await bridge.serp({ engine: 'google', q: c.q, hl: 'es', gl: 'es', num: '10', tbs: 'qdr:y' }) : { organic_results: (await bridge.buscarWeb(c.q, true)).map(o => ({ title: o.title, link: o.link, snippet: o.snippet })) }; hechas++;
-          for (const o of (j.organic_results || [])) {
-            if (!o.link || res.has(o.link)) continue;
-            res.set(o.link, { titulo: o.title || '', url: o.link, snippet: o.snippet || '', fuente: o.source || host(o.link), tipo: tipoFuente(o.link), fechaPub: parseFecha(o.date), cat: c.cat, item: c.item || null });
-          }
-          // Algunos resultados traen fechas o fragmentos extra
-          for (const o of (j.discussions_and_forums || [])) if (o.link && !res.has(o.link)) res.set(o.link, { titulo: o.title || '', url: o.link, snippet: o.snippet || '', fuente: o.source || host(o.link), tipo: 'Foro', fechaPub: parseFecha(o.date), cat: c.cat, item: c.item || null });
-        } catch (e) { if (/clave|agotado/i.test(errMsg(e))) throw e; }
-      }));
-    }
-    const fuentes = [...res.values()];
-    // Leer las páginas (las redes sociales bloquean la lectura: se usa el fragmento indexado)
-    const leer = fuentes.filter(f => f.tipo !== 'Red social' && !/\.pdf($|\?)/i.test(f.url)).slice(0, 24);
-    for (let i = 0; i < leer.length; i += 6) {
-      avance(`Leyendo las publicaciones con detalle (${Math.min(i + 6, leer.length)}/${leer.length})…`);
-      await Promise.all(leer.slice(i, i + 6).map(async f => {
-        try { const t = await conTiempo(bridge.webTexto(f.url), 14000); f.texto = (t && t.texto || '').slice(0, 60000); f.leida = true; } catch { f.leida = false; }
-      }));
-    }
-    avance('Comprobando fechas y vigencia de cada cupón…');
-    const dNorm = (v.destinos || []).filter(Boolean).map(d => norm(d.split(',')[0]).trim());
-    const cupones = [], porCod = new Map();
-    for (const f of fuentes) {
-      if (!f.fechaPub && f.texto) { const p = f.texto.match(RX_PUBLI); if (p) f.fechaPub = parseFecha(p[1]); }
-      const textoTodo = f.titulo + '. ' + f.snippet + '\n' + (f.texto || '');
-      const delDestino = !dNorm.length || dNorm.some(d => norm(textoTodo).includes(d)) || !!f.item;
-      const halls = extraer(f.snippet + ' ' + (f.texto || ''), f.fechaPub);
-      for (const h of halls) {
-        if (!h.codigo && !h.descuento) continue;
-        const c = { ...h, fuente: f.fuente, tipo: f.tipo, url: f.url, titulo: f.titulo, fechaPub: f.fechaPub, item: f.item, delDestino, cat: catDe(h.contexto + ' ' + f.titulo, f.cat) };
-        Object.assign(c, estadoDe(c, v));
-        if (!delDestino) { c.estado = c.estado === 'caducado' ? 'caducado' : 'dudoso'; c.motivo += ' · la publicación no menciona tu destino'; }
-        const k = c.codigo ? c.codigo + '|' + c.cat : null;
-        if (k && porCod.has(k)) { const o = porCod.get(k); o.otras = (o.otras || []).concat({ fuente: c.fuente, url: c.url }); if (rango(c.estado) < rango(o.estado)) Object.assign(o, { estado: c.estado, motivo: c.motivo, caduca: c.caduca }); continue; }
-        if (k) porCod.set(k, c);
-        cupones.push(c);
-      }
-    }
-    cupones.forEach(c => { if (c.otras && c.otras.length && c.estado === 'dudoso' && !c.caduca) { c.estado = 'probable'; c.motivo = 'Aparece en ' + (c.otras.length + 1) + ' fuentes distintas'; } });
-    cupones.sort((a, b) => rango(a.estado) - rango(b.estado) || (b.codigo ? 1 : 0) - (a.codigo ? 1 : 0) || String(b.fechaPub || '').localeCompare(String(a.fechaPub || '')));
-    return { fecha: new Date().toISOString(), destino: (v.destinos || []).filter(Boolean).join(', '), busquedas: hechas, leidas: leer.filter(f => f.leida).length,
-      cupones: cupones.slice(0, 60), fuentes: fuentes.map(({ texto, ...f }) => f).slice(0, 80) };
-  }
-  const rango = e => ({ vigente: 0, probable: 1, dudoso: 2, caducado: 3 }[e] ?? 4);
+## Mi viaje
+- Nombre: ${v.nombre || '(sin nombre)'}
+- Origen: ${v.origen || '—'}
+- Destino(s): ${dests.join(' → ') || '—'}
+- Fechas: ${v.ida ? Calc.fecha(v.ida) : '—'} → ${v.vuelta ? Calc.fecha(v.vuelta) : '—'} (${Calc.noches(v)} noches)
+${ps.length > 1 ? ps.map(p => `  · ${p.destino}: ${p.noches ? p.noches + ' noches (' + Calc.fecha(p.ida) + ' → ' + Calc.fecha(p.vuelta) + ')' : 'solo de paso'}`).join('\n') + '\n' : ''}- Viajamos: ${Calc.txtGrupo(v)}, ${g.habs} habitación(es)
+- Transporte: ${Calc.txtTransportes(v)}
+- Alojamiento que busco: ${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(', ') || 'cualquiera'}${v.precioModo === 'rango' ? ` (${v.precioMin || 0}–${v.precioMax || '∞'} €/noche)` : ''}
+${tema ? '- Temática del viaje: ' + tema.nombre + '\n' : ''}${v.presupuestoMax ? '- Presupuesto máximo: ' + v.presupuestoMax + ' €\n' : ''}
+## Lo que ya tengo en la app
+${elegidos.length ? elegidos.map(linea).join('\n') : '- Todavía nada elegido.'}
 
-  function resumen(r) {
-    const n = e => r.cupones.filter(c => c.estado === e).length;
-    const conCod = r.cupones.filter(c => c.codigo && (c.estado === 'vigente' || c.estado === 'probable'));
-    const porCat = Object.keys(CATS).map(k => [k, r.cupones.filter(c => c.cat === k && c.estado !== 'caducado').length]).filter(x => x[1]);
-    const tipos = {}; r.fuentes.forEach(f => { tipos[f.tipo] = (tipos[f.tipo] || 0) + 1; });
-    let txt = `He revisado <b>${r.fuentes.length}</b> publicaciones (${Object.entries(tipos).map(([t, c]) => c + ' ' + t.toLowerCase() + (c > 1 && !/s$/.test(t) ? (/[aeiou]$/i.test(t) ? 's' : 'es') : '')).join(', ')}) y he leído a fondo <b>${r.leidas}</b>. `;
-    if (!r.cupones.length) txt += 'No he encontrado cupones ni promociones concretas para este destino en el último año. Prueba de nuevo más cerca de las fechas o revisa los enlaces de abajo.';
-    else {
-      txt += `Encontré <b>${r.cupones.length}</b> cupones o promociones: <b>${n('vigente')}</b> vigentes, <b>${n('probable')}</b> probables, <b>${n('dudoso')}</b> dudosos y <b>${n('caducado')}</b> caducados. `;
-      if (porCat.length) txt += 'Por tipo: ' + porCat.map(([k, c]) => CATS[k].replace(/^\S+\s/, '').toLowerCase() + ' (' + c + ')').join(', ') + '. ';
-      if (conCod.length) txt += `Lo más prometedor: ${conCod.slice(0, 3).map(c => `<b>${esc(c.codigo)}</b>${c.descuento ? ' (' + esc(c.descuento) + ')' : ''} en ${esc(c.fuente)}`).join('; ')}.`;
-      else txt += 'Ningún código tiene fecha reciente o vigente: tómalos como pistas y compruébalos al reservar.';
-    }
-    return txt;
+## Pistas que ya conozco (no verificadas)
+${cods.map(c => `- Código ${c.codigo} en ${c.sitio}: ${c.descuento} (visto en ${c.creador}, ${c.visto})`).join('\n') || '- Ninguna'}
+${alo.map(a => `- ${a.nombre}: ${a.zona}, ≈${a.precioNoche} €/noche según el creador`).join('\n')}
+
+## Qué quiero que hagas
+1. Busca en la web (webs de cupones como Chollometro, foros como Reddit/Forocoches/Los Viajeros/Tripadvisor, blogs, webs oficiales de turismo, y publicaciones públicas de TikTok, Instagram o YouTube de creadores de viajes) descuentos para: alojamiento (Booking, Quehoteles.com, Airbnb, Trivago, la web oficial de cada alojamiento que tengo elegido), actividades y entradas, restaurantes, coche de alquiler, trenes/vuelos, y tarjetas turísticas o bonos del destino.
+2. Mira primero los alojamientos, actividades y servicios que ya tengo elegidos y busca ofertas específicas para ellos.
+3. Comprueba la fecha de cada publicación y la caducidad. Descarta lo caducado o de hace más de 12 meses. No inventes códigos: si no encuentras nada fiable en una categoría, dilo.
+4. Verifica, si puedes, las pistas que ya conozco.
+
+## Cómo quiero la respuesta
+Una tabla con estas columnas: Categoría | Para qué (concreto) | Código o promoción | Descuento | Condiciones | Caduca | Fuente (enlace) | Fiabilidad (alta/media/baja y por qué).
+Pon cada código entre comillas invertidas, así: \`CODIGO\`.
+Termina con «Lo mejor para mi viaje»: los 5 más útiles ordenados por ahorro estimado en euros con mis fechas y mi grupo, y una frase de cómo usar cada uno.`;
   }
 
   function tarjeta(c, i, guardado) {
@@ -224,43 +160,60 @@ const Cupones = (() => {
         <div class="meta">${esc(a.detalle)}</div><div class="precio" style="font-size:16px;margin:6px 0">≈ ${a.precioNoche} €/noche <span class="sub" style="font-size:12px">(según el creador)</span></div>
         <div class="sub" style="font-size:12px">Reservado en ${esc(a.reservadoEn)} con el código <b>${esc(a.codigo)}</b> · ${esc(a.creador)}</div><div class="meta" style="margin-top:6px">${esc(a.nota)}</div></div>`).join('')}</div></div>`;
   }
-  function tab(v) {
-    const r = v.cupones, g = v.cuponesGuardados || [];
-    const dest = (v.destinos || []).filter(Boolean).join(', ');
-    const grupo = (titulo, lista, abierto) => lista.length ? `<details ${abierto ? 'open' : ''} style="margin-top:14px"><summary><h3 style="display:inline">${titulo} (${lista.length})</h3></summary><div class="tarjetas" style="margin-top:10px">${lista.map(c => tarjeta(c, r.cupones.indexOf(c))).join('')}</div></details>` : '';
-    return `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><h3 style="margin:0">🎟️ Cupones y descuentos en ${esc(dest || 'tu destino')}</h3><div class="sub">Busco en foros (Reddit, Forocoches, Los Viajeros, Tripadvisor…), webs de cupones (Chollometro, Groupon, Atrápalo…), blogs, webs oficiales de turismo y publicaciones abiertas de Instagram, Facebook, X y TikTok. Solo publicaciones del último año.</div></div>
-      <div class="acciones"><button class="btn" data-act="cupBuscar" ${dest ? '' : 'disabled'}>🔍 ${r ? 'Buscar de nuevo' : 'Buscar cupones'}</button></div></div>
-      ${tieneClave() ? `<div class="chips" style="margin-top:8px"><label class="chip"><input type="checkbox" data-act="cupSerp" ${v.cuponesSerp ? 'checked' : ''}>Usar también SerpApi (mejores resultados, pero gasta 8-14 consultas por búsqueda)</label></div>` : ''}
-      <div class="sub" style="font-size:12px;margin-top:6px">${usaSerp(v) ? 'Con SerpApi: cada búsqueda gasta entre 8 y 14 consultas de tu cuota.' : 'Búsqueda gratuita con Bing y DuckDuckGo: no gasta consultas de SerpApi. Los resultados pueden ser algo menos completos que con Google.'} Incluye cupones del alojamiento, actividades y restaurantes que ya has elegido en el viaje.</div>
-      <div id="cupEstado"></div></div>
-      ${conocidosHtml(v)}
-      ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}
-      ${r ? `<div class="panel"><h3 style="margin-top:0">Resumen</h3><p style="line-height:1.6">${resumen(r)}</p>
-        <div class="sub" style="font-size:12px">Búsqueda del ${new Date(r.fecha).toLocaleString('es-ES')} · ${r.busquedas} consultas · ${esc(r.destino)}</div>
-        <div class="aviso" style="margin-top:10px">Ningún buscador puede garantizar que un código siga activo: pruébalo en la web al pagar. Las redes sociales no dejan leer sus páginas, así que de ellas solo veo lo que Google tiene indexado.</div>
-        ${grupo('✓ Vigentes', r.cupones.filter(c => c.estado === 'vigente'), true)}
-        ${grupo('Probables', r.cupones.filter(c => c.estado === 'probable'), true)}
-        ${grupo('Dudosos', r.cupones.filter(c => c.estado === 'dudoso'), !r.cupones.some(c => c.estado === 'vigente' || c.estado === 'probable'))}
-        ${grupo('✗ Caducados', r.cupones.filter(c => c.estado === 'caducado'), false)}
-        <details style="margin-top:14px"><summary><h3 style="display:inline">Todas las publicaciones revisadas (${r.fuentes.length})</h3></summary>
-        <table class="tabla" style="margin-top:10px"><thead><tr><th>Publicación</th><th>Tipo</th><th>Fecha</th><th></th></tr></thead><tbody>${r.fuentes.map(f => `<tr><td><b>${esc(f.titulo)}</b><div class="sub" style="font-size:12px">${esc(f.snippet)}</div></td><td>${esc(f.tipo)}<div class="sub" style="font-size:12px">${esc(f.fuente)}</div></td><td>${f.fechaPub ? Calc.fecha(f.fechaPub) : '—'}</td><td><button class="btn sec peq" data-act="abrir" data-url="${esc(f.url)}" data-titulo="${esc(f.fuente)}">Ver</button></td></tr>`).join('')}</tbody></table></details></div>` : ''}`;
+  // Muestra la respuesta de Claude: tablas, negritas, enlaces y códigos entre comillas invertidas con botón de copiar
+  function md(t) {
+    const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code> <button class="btn sec peq" data-act="cupCopiar" data-cod="${c}">📋</button>`)
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (m, tx, u) => `<a href="#" data-act="abrir" data-url="${u}" data-titulo="Cupón">${tx}</a>`).replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, a, u) => `${a}<a href="#" data-act="abrir" data-url="${u}" data-titulo="Cupón">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}…</a>`);
+    const L = String(t || '').split(/\r?\n/), out = []; let i = 0;
+    while (i < L.length) {
+      const l = L[i];
+      if (/^\s*\|/.test(l) && i + 1 < L.length && /^\s*\|[\s:|-]+\|?\s*$/.test(L[i + 1])) {
+        const fila = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()); const cab = fila(l); i += 2; const rows = [];
+        while (i < L.length && /^\s*\|/.test(L[i])) rows.push(fila(L[i++]));
+        out.push(`<div style="overflow:auto"><table class="tabla"><thead><tr>${cab.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td style="vertical-align:top">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue;
+      }
+      const h = l.match(/^#{1,4}\s+(.*)/);
+      out.push(h ? `<h3 style="margin:14px 0 4px">${inline(h[1])}</h3>` : /^\s*[-*]\s+/.test(l) ? `<div style="margin:3px 0 3px 12px">• ${inline(l.replace(/^\s*[-*]\s+/, ''))}</div>` : l.trim() ? `<p style="margin:6px 0;line-height:1.5">${inline(l)}</p>` : ''); i++;
+    }
+    return out.join('');
   }
 
-  return { tab, buscar, extraer, parseFecha, estadoDe, consultas };
+  function conocidosHtml(v) {
+    const cods = Conocidos.codigos(), alo = Conocidos.alojamientos(v);
+    return `<div class="panel"><h3 style="margin-top:0">🎬 Pistas de creadores de viajes</h3>
+      <div class="sub" style="margin-bottom:8px">Ejemplos que han enseñado creadores en TikTok y similares. Son afirmaciones de terceros: no están comprobadas ni sé si siguen vigentes. Se incluyen en el texto que copias para Claude para que las verifique.</div>
+      <div class="tarjetas">${cods.map(c => `<div class="tarjeta cupon dudoso"><div class="cupon-cod"><code>${esc(c.codigo)}</code> <button class="btn sec peq" data-act="cupCopiar" data-cod="${esc(c.codigo)}">📋 Copiar</button> <span class="precio" style="font-size:16px">${esc(c.descuento)}</span></div>
+        <div class="sub">En <b>${esc(c.sitio)}</b> · ${esc(c.creador)} · visto ${esc(c.visto)}</div><div class="meta" style="margin:6px 0">${esc(c.nota)}</div>
+        <div class="acciones"><button class="btn sec peq" data-act="abrir" data-url="${esc(c.url)}" data-titulo="${esc(c.sitio)}">🔗 Abrir ${esc(c.sitio)}</button></div></div>`).join('')}
+      ${alo.map(a => `<div class="tarjeta"><div class="sub" style="font-size:12px">🏨 Alojamiento de un creador · ${esc(a.zona)}</div><div style="font-weight:700;margin:4px 0">${esc(a.nombre)}</div>
+        <div class="meta">${esc(a.detalle)}</div><div class="precio" style="font-size:16px;margin:6px 0">≈ ${a.precioNoche} €/noche <span class="sub" style="font-size:12px">(según el creador)</span></div>
+        <div class="sub" style="font-size:12px">Reservado en ${esc(a.reservadoEn)} con el código <b>${esc(a.codigo)}</b> · ${esc(a.creador)}</div><div class="meta" style="margin-top:6px">${esc(a.nota)}</div></div>`).join('')}</div></div>`;
+  }
+  function tab(v) {
+    const g = v.cuponesGuardados || [], R = v.cuponesClaude, dest = (v.destinos || []).filter(Boolean).join(', ');
+    return `<div class="panel"><h3 style="margin-top:0">🎟️ Cupones y descuentos en ${esc(dest || 'tu destino')}</h3>
+      <div class="sub">Sin claves ni consultas de pago: la app prepara una petición completa (tu viaje, fechas, grupo, lo que ya has elegido y las pistas de creadores), tú la pegas en Claude, que sí puede navegar y comprobar fechas, y pegas aquí su respuesta para guardarla en el viaje.</div>
+      <ol style="line-height:1.8;margin:10px 0 0 18px"><li>Pulsa <b>«Copiar y abrir Claude»</b>.</li><li>Pega (Ctrl+V) en Claude y envía.</li><li>Copia su respuesta y pégala abajo.</li></ol>
+      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="cupCopiarClaude" data-abrir="1" ${dest ? '' : 'disabled'}>📋 Copiar y abrir Claude</button><button class="btn borde" data-act="cupCopiarClaude" ${dest ? '' : 'disabled'}>📋 Solo copiar para Claude</button><button class="btn sec" data-act="cupVerPeticion">👁 Ver el texto</button></div>
+      <div style="margin-top:16px"><label class="titulo">Respuesta de Claude</label><textarea id="cupResp" rows="6" style="width:100%" placeholder="Pega aquí la respuesta de Claude (con su tabla de cupones)…"></textarea>
+        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="cupGuardarResp">💾 Guardar en mi viaje</button>${R ? '<button class="btn sec" data-act="cupBorrarResp">Quitar la respuesta guardada</button>' : ''}</div></div></div>
+      ${R ? `<div class="panel"><h3 style="margin-top:0">✅ Respuesta de Claude guardada</h3><div class="sub" style="font-size:12px">Guardada el ${new Date(R.fecha).toLocaleString('es-ES')}. Pulsa 📋 junto a un código para copiarlo y pruébalo al pagar: ningún código está garantizado.</div>${md(R.texto)}</div>` : ''}
+      ${conocidosHtml(v)}
+      ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}`;
+  }
+
+  return { tab, peticion };
 })();
 window.Cupones = Cupones;
 
-ACT.cupBuscar = async el => {
-  const v = viaje(); el.disabled = true;
-  const st = $('#cupEstado'); const avance = t => { st.innerHTML = `<p><span class="cargando"></span> ${esc(t)}</p>`; };
-  try {
-    v.cupones = await Cupones.buscar(v, avance); await guardar(); render();
-    const n = v.cupones.cupones.filter(c => c.estado === 'vigente' || c.estado === 'probable').length;
-    toast(`🎟️ ${v.cupones.cupones.length} cupones encontrados (${n} vigentes o probables)`, 5000);
-  } catch (e) { el.disabled = false; st.innerHTML = `<div class="aviso">⚠️ ${esc(errMsg(e))}</div>`; }
+ACT.cupCopiarClaude = async el => {
+  await bridge.copy(Cupones.peticion(viaje()));
+  if (el.dataset.abrir) { bridge.openExternal('https://claude.ai/new'); toast('📋 Copiado. En Claude pulsa Ctrl+V y envía.', 6000); } else toast('📋 Copiado para Claude. Pégalo en una conversación nueva.', 5000);
 };
-ACT.cupSerp = async el => { viaje().cuponesSerp = !!el.checked; await guardar(); render(); };
+ACT.cupVerPeticion = () => { const m = modal(`<h2>Texto para Claude</h2><textarea readonly rows="22" style="width:100%;font-size:12px">${esc(Cupones.peticion(viaje()))}</textarea><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">📋 Copiar</button></div>`);
+  m.querySelector('[data-r="0"]').onclick = () => m.remove(); m.querySelector('[data-r="1"]').onclick = async () => { await bridge.copy(Cupones.peticion(viaje())); toast('📋 Copiado'); }; };
+ACT.cupGuardarResp = async () => { const t = ($('#cupResp') || {}).value || ''; if (t.trim().length < 20) return toast('⚠️ Pega primero la respuesta de Claude.'); viaje().cuponesClaude = { texto: t, fecha: new Date().toISOString() }; await guardar(); render(); toast('💾 Respuesta guardada en el viaje'); };
+ACT.cupBorrarResp = async () => { if (!(await confirmar('¿Quitar la respuesta de Claude guardada?'))) return; delete viaje().cuponesClaude; await guardar(); render(); };
 ACT.cupCopiar = async el => { await bridge.copy(el.dataset.cod); toast('📋 Código copiado: ' + el.dataset.cod); };
 ACT.cupGuardar = async el => {
   const v = viaje(); const c = v.cupones && v.cupones.cupones[+el.dataset.i]; if (!c) return;
