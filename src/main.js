@@ -363,12 +363,17 @@ async function idQuehoteles(destino) {
   const x = (pais && z.find(y => String(y.pais || '').toLowerCase().includes(pais))) || z[0]; // el primero es el de más hoteles
   return (quehotelesIds[k] = { id: x.id.slice(2), texto: x.value });
 }
-async function webQuehoteles(q) {
-  const z = await idQuehoteles(q.destino); if (!z) return [];
+// Dirección de resultados de Quehoteles con destino, fechas y viajeros ya puestos (para abrirla en el navegador y reservar)
+async function urlQuehoteles(q) {
+  const z = await idQuehoteles(q.destino); if (!z) return null;
   const dmy = f => f.split('-').reverse().join('/');
-  const H = Math.max(1, Math.min(5, q.habitaciones || 1)), A = Math.max(1, Math.min(8, Math.ceil(q.adultos / H))), N = Math.min(3, Math.ceil((q.ninos || 0) / H));
+  const H = Math.max(1, Math.min(5, q.habitaciones || 1)), A = Math.max(1, Math.min(8, Math.ceil((q.adultos || 2) / H))), N = Math.min(3, Math.ceil((q.ninos || 0) / H));
   const edades = (q.edades || []).slice(0, N * H); const ed = Array.from({ length: 29 }, (_, i) => edades[i] != null ? edades[i] : '').join(':');
-  const url = `https://www.quehoteles.com/resultados.php?IDZ=${z.id}&IDE=&txtdestino=${encodeURIComponent(z.texto)}&txtdestino_id=Z_${z.id}&H=${H}&O=${A}A${N}N&FECHA1=${dmy(q.ida)}&FECHA2=${dmy(q.vuelta)}&edadesninos=${ed}&BUSCAR=1&fr=1`;
+  return `https://www.quehoteles.com/resultados.php?IDZ=${z.id}&IDE=&txtdestino=${encodeURIComponent(z.texto)}&txtdestino_id=Z_${z.id}&H=${H}&O=${A}A${N}N&FECHA1=${q.ida ? dmy(q.ida) : ''}&FECHA2=${q.vuelta ? dmy(q.vuelta) : ''}&edadesninos=${ed}&BUSCAR=1&fr=1`;
+}
+ipcMain.handle('quehoteles:url', async (_e, q) => { try { return await urlQuehoteles(q || {}); } catch { return null; } });
+async function webQuehoteles(q) {
+  const url = await urlQuehoteles(q); if (!url) return [];
   const win = await ventanaOculta(url);
   try {
     if (!await hasta(win, `document.querySelectorAll('.result-box-hotel').length > 0`, 35000)) return [];

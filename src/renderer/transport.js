@@ -95,7 +95,7 @@ async function puntoRecogida(v) {
 }
 async function autoCoche(v) {
   const c = await puntoRecogida(v);
-  const al = Calc.enTramos(v) ? Tramos.alquilerInfo(v) : null, fIda = al ? al.ida : v.ida, fVuelta = al ? al.vuelta : v.vuelta;
+  const al = Calc.enTramos(v) ? Tramos.alquilerInfo(v) : null, fIda = al ? al.ida : (v.alquilerIda || v.ida), fVuelta = al ? al.vuelta : (v.alquilerVuelta || v.vuelta);
   const kayak = `https://www.kayak.es/cars/${encodeURIComponent(c.etiqueta.startsWith('aeropuerto') ? c.iata : c.etiqueta)}/${fIda || ''}/${fVuelta || ''}?sort=price_a`;
   let items;
   if (tieneClave()) {

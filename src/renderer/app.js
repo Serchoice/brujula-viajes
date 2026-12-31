@@ -67,6 +67,15 @@ document.addEventListener('click', e => {
 });
 
 ACT.abrir = el => (aj().navExterno ? bridge.openExternal(el.dataset.url) : bridge.openBrowser(el.dataset.url, el.dataset.titulo));
+// Quehoteles.com: abre sus resultados con destino, fechas y viajeros ya puestos (para ver precios y reservar en su web)
+async function abrirQuehoteles(v, dest) {
+  const g = Calc.grupo(v);
+  toast('🏨 Abriendo Quehoteles con tus datos…');
+  let url = null; try { url = await bridge.urlQuehoteles({ destino: dest, ida: v.ida, vuelta: v.vuelta, adultos: g.adultos, ninos: g.ninos, edades: g.edades, habitaciones: +v.habitaciones || 1 }); } catch (e) { /* abrimos la portada */ }
+  if (!url) toast('⚠️ No encontré ese destino en Quehoteles: se abre su portada, escribe allí el destino.', 6000);
+  bridge.openBrowser(url || 'https://www.quehoteles.com', 'Quehoteles.com');
+}
+ACT.quehoteles = () => { const v = viaje(), ds = (v.destinos || []).filter(Boolean), i = S.destSel || 0; abrirQuehoteles(Calc.vParada(v, i), ds[i] || ds[0] || ''); };
 ACT.externo = el => bridge.openExternal(el.dataset.url);
 ACT.copiar = el => { bridge.copy(el.dataset.texto); toast('📋 Copiado al portapapeles'); };
 ACT.verViaje = el => ir('viaje', { viajeId: el.dataset.id, tab: 'resumen', destSel: 0, itin: false });
@@ -255,7 +264,7 @@ function vViaje() {
   const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
     <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
-    <div class="acciones"><button class="btn sec" data-act="editar">✏️ Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
+    <div class="acciones"><button class="btn" data-act="cambiosRapidos" title="Añadir días, paradas, cambiar vuelos o coche de alquiler sin rehacer nada">✏️ Cambios rápidos</button><button class="btn sec" data-act="editar">Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
     <div class="tabs">${tabs}</div>${cuerpo}`;
 }
 ACT.irInicio = () => ir('inicio');
@@ -306,7 +315,7 @@ function tTematico(v) {
     <div class="acciones"><button class="btn peq" data-act="abrir" data-url="https://www.google.com/search?hl=es&q=${encodeURIComponent(n + ' entradas horario precio')}" data-titulo="${esc(n)}">🔍 Info y entradas</button>
     <button class="btn sec peq" data-act="abrir" data-url="https://www.getyourguide.es/s/?q=${encodeURIComponent(n)}" data-titulo="${esc(n)}">Tours</button>
     ${enPlan.has(n) ? '<span class="etiqueta verde">En tu plan</span>' : `<button class="btn borde peq" data-act="addPlan" data-n="${esc(n)}" data-d="${esc(d)}">➕ Al plan</button>`}</div></div>`).join('');
-  const grupos = Temas.busquedas(v, dest).map(g => `<h3>${esc(g.grupo)}</h3><div class="proveedores">${g.items.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta naranja">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">🔍 Buscar</button><button class="btn sec peq" data-act="externo" data-url="${esc(p.url)}">↗</button></div></div>`).join('')}</div>`).join('');
+  const grupos = Temas.busquedas(v, dest).map(g => `<h3>${esc(g.grupo)}</h3><div class="proveedores">${g.items.map(p => `<div class="prov"><div class="nombre">${esc(p.nombre)} ${p.etiqueta ? `<span class="etiqueta naranja">${esc(p.etiqueta)}</span>` : ''}</div><div class="nota">${esc(p.nota)}</div><div class="acciones">${p.quehoteles ? '<button class="btn peq" data-act="quehoteles">🔍 Buscar y reservar</button>' : `<button class="btn peq" data-act="abrir" data-url="${esc(p.url)}" data-titulo="${esc(p.nombre)}">🔍 Buscar</button>`}<button class="btn sec peq" data-act="externo" data-url="${esc(p.url)}">↗</button></div></div>`).join('')}</div>`).join('');
   return `<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><h3 style="margin-top:0">${t.emoji} Viaje temático: ${esc(t.nombre)}</h3><div class="sub">Búsquedas preparadas para ${esc(dest || 'tu destino')} y la temática elegida. Guarda lo que te guste con “➕ Al plan” o desde el navegador.</div></div>
     <button class="btn sec peq" data-act="editar">Cambiar temática</button></div><div style="margin-top:14px">${sel}
     ${dest_.length ? `<h3>⭐ Imprescindibles en ${esc(dest)}</h3><div class="proveedores">${tarj}</div>` : (dest ? `<div class="info">No tengo una selección propia para ${esc(dest)} en esta temática; usa las búsquedas de abajo, que se adaptan a cualquier destino.</div>` : '')}

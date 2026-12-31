@@ -46,6 +46,7 @@
       const list = [
         { nombre: 'Booking.com', etiqueta: 'Más barato primero', nota: 'Hoteles, apartamentos y casas. Ordenado por precio; filtra los servicios en la columna izquierda.',
           url: Calc.urlBooking(v, c.dest, '&order=price' + nflt) },
+        { nombre: 'Quehoteles.com', etiqueta: 'Muchos alojamientos', quehoteles: true, nota: 'Buscador con muchísimos hoteles y apartamentos. Se abre ya con tu destino, fechas y viajeros para reservar ahí mismo.', url: 'https://www.quehoteles.com' },
         { nombre: 'Kayak Hoteles', etiqueta: 'Comparador', nota: 'Compara el mismo hotel en muchas webs de reserva a la vez.',
           url: `https://www.kayak.es/hotels/${enc(c.dest)}/${c.ida}/${c.vuelta}/${c.adultos}adults${c.kNinos}?sort=price_a` },
         { nombre: 'Google Hoteles', etiqueta: 'Comparador', nota: 'Muestra precios de varias webs y enlaza a la web propia del establecimiento.',
@@ -105,10 +106,10 @@
       const c = ctx(v, destino);
       const lugar = v.alquilerLugar === 'origen' ? c.origen : c.dest;
       return [
-        { nombre: 'Kayak Coches', etiqueta: 'Precio total', nota: 'Compara agencias; muestra precio total con tasas.', url: `https://www.kayak.es/cars/${enc(lugar)}/${c.ida}/${c.vuelta}?sort=price_a` },
+        { nombre: 'Kayak Coches', etiqueta: 'Precio total', nota: 'Compara agencias; muestra precio total con tasas.', url: `https://www.kayak.es/cars/${enc(lugar)}/${v.alquilerIda || c.ida}/${v.alquilerVuelta || c.vuelta}?sort=price_a` },
         { nombre: 'DiscoverCars', etiqueta: 'Seguro completo', nota: 'Precio final con seguro a todo riesgo opcional.', url: 'https://www.discovercars.com/es' },
         { nombre: 'Rentalcars', nota: 'Gran oferta de agencias en aeropuertos y estaciones.', url: 'https://www.rentalcars.com/es/' },
-        { nombre: 'Google', nota: 'Agencias locales cerca de ' + lugar + '.', url: google(`alquiler coche ${lugar} ${fechaLarga(c.ida)} precio total`) },
+        { nombre: 'Google', nota: 'Agencias locales cerca de ' + lugar + '.', url: google(`alquiler coche ${lugar} ${fechaLarga(v.alquilerIda || c.ida)} precio total`) },
         { nombre: 'Cupones de alquiler', etiqueta: 'Cupones', nota: 'Códigos descuento de agencias de alquiler.', url: google('código descuento alquiler coche ' + new Date().getFullYear()) }
       ];
     },

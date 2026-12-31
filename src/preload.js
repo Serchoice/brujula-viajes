@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: url => ipcRenderer.invoke('external:open', url),
   copy: t => ipcRenderer.invoke('clipboard:write', t),
   getJson: url => ipcRenderer.invoke('http:json', url),
+  urlQuehoteles: q => ipcRenderer.invoke('quehoteles:url', q),
   alojWeb: q => ipcRenderer.invoke('aloj:web', q),
   vuelosWeb: q => ipcRenderer.invoke('vuelos:web', q),
   buscarWeb: (q, anio) => ipcRenderer.invoke('web:buscar', q, anio),

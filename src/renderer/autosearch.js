@@ -45,7 +45,7 @@ function panelAuto(tab) {
     comida: 'Busca primero en Tripadvisor (valoraciones de viajeros) y lo completa con Google Maps: rango de precios, teléfono, dirección y distancia.' }[tab];
   return `<div class="panel" style="border-color:var(--naranja)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
     <div><h3 style="margin-top:0">🤖 Búscalo por mí</h3><div class="sub">${nota} Tú decides: aprueba las que te gusten y se añaden a tu viaje.</div></div>
-    <button class="btn" data-act="autoBuscar" data-tab="${tab}">🔍 Buscar ${txt}</button></div>${extra}
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch"><button class="btn" data-act="autoBuscar" data-tab="${tab}">🔍 Buscar ${txt}</button>${tab === 'alojamiento' ? '<button class="btn borde" data-act="quehoteles" title="Abre Quehoteles.com con tu destino, fechas y viajeros para reservar">🏨 Ver y reservar en Quehoteles.com</button>' : ''}</div></div>${extra}
     ${tab === 'comida' && !tieneClave() ? avisoClave('restaurantes con precios') : ''}
     <div id="autoRes">${r ? pintarAuto(tab, r) : ''}</div></div>`;
 }
@@ -402,9 +402,10 @@ function itemWeb(x, sitio, v) {
   const n = Math.max(1, Calc.noches(v)), total = x.total || (x.noche ? x.noche * n : null), noche = x.noche || (total ? total / n : null);
   return { id: uid(), cat: 'alojamiento', nombre: x.nombre, img: x.img || '', precio: total, modo: 'total', precioTxt: total ? 'total ' + n + ' noches' : '', noche, rating: x.nota || 0, reviews: x.reviews || 0, estrellas: x.estrellas || 0,
     localidad: x.localidad || null, dist: x.dist ?? null, tipoTxt: x.tipo || '', rental: sitio === 'airbnb', url: x.url, proveedor: SITIO_WEB[sitio], info: x.extra ? x.extra.split(' · ').filter(Boolean) : [],
-    lineas: [x.tipo || '', x.nota ? `⭐ ${(x.nota).toFixed(1)} (${x.reviews || 0} opiniones) · ${SITIO_WEB[sitio]}` : ''], etiquetas: [], ofertasWeb: [{ fuente: SITIO_WEB[sitio], url: x.url, total, noche }], cumple: 0, totalServ: 0 };
+    lineas: [x.tipo || '', x.nota ? `⭐ ${(x.nota).toFixed(1)} (${x.reviews || 0} opiniones) · ${SITIO_WEB[sitio]}` : ''], etiquetas: sitio === 'quehoteles' ? [['Quehoteles', 'ambar']] : [], ofertasWeb: [{ fuente: SITIO_WEB[sitio], url: x.url, total, noche }], cumple: 0, totalServ: 0 };
 }
 function unir(base, w) {
+  if (w.etiquetas && w.etiquetas.length) base.etiquetas = (base.etiquetas || []).concat(w.etiquetas);
   const of = w.ofertasWeb[0]; base.ofertasWeb = (base.ofertasWeb || []).concat(w.ofertasWeb);
   const conPrecio = base.ofertasWeb.filter(o => o.total).sort((a, b) => a.total - b.total)[0];
   if (conPrecio) { base.precio = conPrecio.total; base.noche = conPrecio.noche || base.noche; base.url = conPrecio.url; base.proveedor = conPrecio.fuente; base.precioTxt = w.precioTxt || base.precioTxt; }
