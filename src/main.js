@@ -557,6 +557,12 @@ ipcMain.handle('material:elegir', async () => {
 });
 ipcMain.handle('material:escanear', async (e, base) => { if (!base || !fs.existsSync(base)) return { error: 'No encuentro la carpeta (¿se ha movido?)' }; return Material.escanear(base); });
 ipcMain.handle('material:abrir', async (e, base, rel) => { const abs = rel ? Material.dentro(base, rel) : base; if (!abs || !fs.existsSync(abs)) return 'No encuentro el archivo'; return shell.openPath(abs); });
+// Documento de transcripciones montado por la app (se guarda en la carpeta de datos de la app)
+ipcMain.handle('material:guardarDoc', (e, nombre, texto) => {
+  const dir = path.join(app.getPath('userData'), 'material'); fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, String(nombre || 'Transcripciones').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 80) + '.md'); fs.writeFileSync(f, String(texto || ''), 'utf8'); return f;
+});
+ipcMain.handle('material:abrirDoc', (e, ruta) => { const base = path.join(app.getPath('userData'), 'material') + path.sep; if (!String(ruta).startsWith(base) || !fs.existsSync(ruta)) return 'No encuentro el documento'; return shell.openPath(ruta); });
 // Hoja de fotogramas de un vídeo (para arrastrarla a Claude, que no ve vídeos): se carga el vídeo en una ventana oculta y se dibujan 9 instantes
 ipcMain.handle('material:fotogramas', async (e, base, rel) => {
   const abs = Material.dentro(base, rel); if (!abs || !fs.existsSync(abs)) return { error: 'No encuentro el vídeo' };
