@@ -1,5 +1,5 @@
 'use strict';
-/* global bridge, ACT, S, viaje, guardar, render, esc, toast, confirmar */
+/* global bridge, ACT, S, viaje, guardar, render, esc, uid, toast, confirmar, Calc, ClaudeCopia */
 // Pestaña «📁 Material»: el viaje puede tener una carpeta del PC con vídeos, capturas y documentos. La app la lee, saca el texto de lo legible,
 // detecta de qué temas va, deja anotar qué cuenta cada vídeo, prepara hojas de fotogramas y lo añade a la petición para Claude.
 window.Material = (() => {
@@ -24,7 +24,21 @@ window.Material = (() => {
   }
 
   // Texto que se añade a la petición para Claude
+  // Apuntes pegados (transcripciones de vídeos, notas de webs…): si Claude ya los resumió, va el resumen; si no, el texto recortado
+  function txtApuntes(v) {
+    const ap = (v.apuntes || []).filter(a => a.incl !== false); if (!ap.length) return '';
+    const res = v.apuntesResumen && v.apuntesResumen.texto;
+    const cuerpo = res ? `Resumen que ya hizo Claude de mis apuntes:\n${res.slice(0, 5000).replace(/^#{1,3} /gm, '#### ')}` : ap.map(a => `### ${a.titulo}${a.url ? ' (' + a.url + ')' : ''}\n${a.texto.slice(0, Math.max(800, Math.floor(8000 / ap.length)))}`).join('\n\n');
+    return `## MIS APUNTES Y TRANSCRIPCIONES (vídeos y webs que he visto sobre este viaje)
+Fuentes: ${ap.map(a => a.titulo).join('; ')}.
+${cuerpo}
+Cómo usarlo: tómalo como ideas, experiencias y consejos de otros viajeros: lugares que recomiendan, trucos, precios y advertencias. Compruébalo en internet antes de darlo por bueno y, si algún lugar o plan de estos apuntes encaja con mi viaje y no te lo he pedido, añádelo en «## EXTRAS DE MI MATERIAL».`;
+  }
   function txtPeticion(v) {
+    const ap = txtApuntes(v), car = txtCarpeta(v);
+    return [car, ap].filter(Boolean).join('\n\n');
+  }
+  function txtCarpeta(v) {
     const m = R(v); if (!m) return '';
     const act = m.archivos.filter(a => incl(v, a)); if (!act.length) return '';
     const por = {}; act.forEach(a => { (por[a.tipo] = por[a.tipo] || []).push(a); });
@@ -46,9 +60,43 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
     await guardar(); return true;
   }
 
+  function peticionResumen(v) {
+    const ap = (v.apuntes || []).filter(a => a.incl !== false);
+    return `Te pego apuntes y transcripciones de vídeos y webs que he visto para preparar mi viaje a ${(v.destinos || []).filter(Boolean).join(' y ') || 'mi destino'} (${v.ida ? Calc.fecha(v.ida) + ' → ' + Calc.fecha(v.vuelta) : 'fechas por decidir'}, ${Calc.txtGrupo(v)}).
+Resúmelos para planificar el viaje. NO busques en internet: usa solo lo que dicen. Si algo no está claro, dilo. Usa este formato:
+## LUGARES A VISITAR
+Tabla: Lugar | Qué cuentan | Zona o cerca de | Precio o entrada si lo dicen | Apunte de donde sale
+## CONSEJOS Y TRUCOS
+Lista corta (aparcamiento, horarios, mejores épocas, qué evitar…)
+## DÓNDE COMER Y DORMIR
+Tabla: Sitio | Qué cuentan | Zona | Precio | Apunte
+## PRECIOS Y DATOS CONCRETOS
+Lista con cada dato y su apunte
+## ADVERTENCIAS Y DUDAS A COMPROBAR
+Lista
+
+APUNTES:
+${ap.map(a => `### ${a.titulo}${a.url ? ' (' + a.url + ')' : ''}\n${a.texto.slice(0, 12000)}`).join('\n\n')}`;
+  }
+  function panelApuntes(v) {
+    const ap = v.apuntes || [], rs = v.apuntesResumen;
+    return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">📝 Apuntes y transcripciones</h3>
+      <div class="sub">Pega aquí lo que saques de vídeos (la transcripción o los subtítulos copiados), webs, foros o mensajes. La app lo guarda en este viaje, <b>le pide a Claude un resumen</b> (lugares, consejos, precios, advertencias) y lo añade a «🤖 Pedir a Claude».</div>
+      <div class="form" id="fApunte" style="margin-top:10px"><div class="campo"><label class="titulo">Título (por ejemplo «Vídeo Selva Negra de Fulanita»)</label><input type="text" name="titulo" placeholder="De dónde viene"></div>
+      <div class="campo"><label class="titulo">Enlace (opcional)</label><input type="text" name="url" placeholder="https://…"></div>
+      <div class="campo" style="grid-column:1/-1"><label class="titulo">Texto pegado</label><textarea name="texto" rows="6" placeholder="Pega aquí la transcripción o el texto…"></textarea></div></div>
+      <div class="acciones" style="margin-top:8px"><button class="btn" data-act="apGuardar">💾 Guardar apunte</button></div>
+      ${ap.length ? `<div style="margin-top:14px"><b>Guardados (${ap.length})</b>${ap.map(a => `<div class="fila" style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--borde,#444)"><label style="flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="apIncl" data-id="${a.id}" ${a.incl !== false ? 'checked' : ''}> <b>${esc(a.titulo)}</b> <span class="sub" style="font-size:12px">${a.texto.length.toLocaleString('es-ES')} caracteres</span></label>${a.url ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(a.url)}" data-titulo="${esc(a.titulo)}">🔗</button>` : ''}<button class="btn sec peq" data-act="apQuitar" data-id="${a.id}">✕</button></div>`).join('')}</div>
+      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="apResumen" data-abrir="1">🤖 Pedir resumen a Claude</button><button class="btn borde" data-act="apResumen">Solo copiar la petición</button></div>
+      <details style="margin-top:10px" ${rs ? '' : 'open'}><summary style="cursor:pointer"><b>Resumen de Claude</b>${rs ? ' · guardado el ' + new Date(rs.fecha).toLocaleString('es-ES') : ''}</summary>
+        <textarea id="apResp" rows="4" style="width:100%;margin-top:8px" placeholder="Pega aquí la respuesta de Claude…"></textarea>
+        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="apGuardarResumen">💾 Guardar resumen</button>${rs ? '<button class="btn sec" data-act="apBorrarResumen">Quitar el resumen</button>' : ''}</div></details>
+      ${rs ? `<div style="margin-top:10px">${ClaudeCopia.md(rs.texto)}</div>` : ''}` : ''}</div>`;
+  }
+
   function tab(v) {
     const m = R(v);
-    if (!m) return `<div class="panel"><h3 style="margin-top:0">📁 Material del viaje</h3>
+    if (!m) return panelApuntes(v) +  `<div class="panel"><h3 style="margin-top:0">📁 Material del viaje</h3>
       <div class="sub">¿Tienes guardados vídeos de redes, capturas, hojas de cálculo o documentos sobre este viaje? Dale a la app la carpeta: la lee en tu PC (no sube nada), saca el texto de los documentos y hojas, detecta de qué temas va y lo añade a la petición para Claude, para que busque a partir de lo que ya has reunido.</div>
       <div class="acciones" style="margin-top:12px"><button class="btn" data-act="matElegir">📁 Elegir carpeta</button></div></div>`;
     const cnt = {}; m.archivos.forEach(a => { cnt[a.tipo] = (cnt[a.tipo] || 0) + 1; });
@@ -61,7 +109,7 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
       ${['video', 'imagen'].includes(a.tipo) ? `<button class="btn borde peq" data-act="matOcr" data-rel="${esc(a.rel)}" title="Lee el texto escrito en la imagen o en 8 momentos del vídeo">🔎 Leer texto</button>` : ''}
       ${m.textos[a.rel] ? `<span class="etiqueta verde" title="La app ha leído su texto y lo incluirá en la petición">texto leído</span>` : ''}${(m.ocr || {})[a.rel] ? `<span class="etiqueta verde">texto en pantalla leído</span>` : ''}
       ${(m.ocr || {})[a.rel] ? `<details style="flex:1 1 100%"><summary class="sub" style="cursor:pointer">Ver el texto leído</summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0">${esc(m.ocr[a.rel])}</pre></details>` : ''}</div>`;
-    return `<div class="panel"><h3 style="margin-top:0">📁 Material del viaje</h3>
+    return panelApuntes(v) + `<div class="panel"><h3 style="margin-top:0">📁 Material del viaje</h3>
       <div class="sub" style="word-break:break-all">${esc(m.ruta)} · ${m.archivos.length} archivos${m.cortado ? ' (hay más; se muestran los primeros 400)' : ''} · leída el ${new Date(m.fecha).toLocaleString('es-ES')}</div>
       <div class="chips" style="margin:8px 0">${Object.entries(cnt).map(([k, n]) => `<span class="etiqueta">${ICO[k]} ${n} ${k}</span>`).join('')}</div>
       <div class="acciones" style="flex-wrap:wrap"><button class="btn sec peq" data-act="matCarpeta">📂 Abrir la carpeta</button><button class="btn sec peq" data-act="matReleer">🔄 Releer</button><button class="btn peq" data-act="matOcrTodos" title="Lee el texto en pantalla de todas las imágenes y vídeos marcados">🔎 Leer texto de imágenes y vídeos</button><button class="btn sec peq" data-act="matElegir">Cambiar carpeta</button><button class="btn sec peq" data-act="matQuitar">Quitar</button></div></div>
@@ -76,6 +124,24 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
     const v = viaje(), m = v && R(v); if (!m) return; m.notas = m.notas || {};
     if (t.value.trim()) m.notas[t.dataset.notamat] = t.value.trim(); else delete m.notas[t.dataset.notamat]; await guardar();
   });
+  ACT.apGuardar = async () => {
+    const f = document.querySelector('#fApunte'); const g = n => (f.querySelector('[name=' + n + ']').value || '').trim();
+    if (g('texto').length < 20) return toast('⚠️ Pega primero el texto del apunte.');
+    const v = viaje(); v.apuntes = v.apuntes || []; v.apuntes.push({ id: uid(), titulo: g('titulo') || 'Apunte ' + (v.apuntes.length + 1), url: /^https?:/i.test(g('url')) ? g('url') : '', texto: g('texto'), fecha: new Date().toISOString() });
+    await guardar(); render(); toast('📝 Apunte guardado. Ahora puedes pedirle a Claude el resumen.', 6000);
+  };
+  ACT.apQuitar = async el => { const v = viaje(); v.apuntes = (v.apuntes || []).filter(a => a.id !== el.dataset.id); await guardar(); render(); };
+  ACT.apIncl = async el => { const a = (viaje().apuntes || []).find(x => x.id === el.dataset.id); if (a) { a.incl = !!el.checked; await guardar(); } };
+  ACT.apResumen = async el => {
+    const t = peticionResumen(viaje());
+    if (!el.dataset.abrir) { await bridge.copy(t); return toast('📋 Copiado. Pégalo en Claude con Ctrl+V.', 5000); }
+    try { const r = await bridge.abrirClaude(t); toast(r.app ? (r.rellena ? '🤖 Claude abierto con la petición: solo pulsa Enviar.' : '🤖 Claude abierto. Petición copiada: pulsa Ctrl+V y envía.') : '🌐 Se abrió la web de Claude. Petición copiada: pulsa Ctrl+V.', 8000); } catch (e) { await bridge.copy(t); toast('📋 Copiado. Abre Claude y pulsa Ctrl+V.', 6000); }
+  };
+  ACT.apGuardarResumen = async () => {
+    const t = ((document.querySelector('#apResp') || {}).value || '').trim(); if (t.length < 30) return toast('⚠️ Pega primero la respuesta de Claude.');
+    const v = viaje(); v.apuntesResumen = { texto: t, fecha: new Date().toISOString() }; await guardar(); render(); toast('✅ Resumen guardado: irá en tu petición a Claude', 6000);
+  };
+  ACT.apBorrarResumen = async () => { delete viaje().apuntesResumen; await guardar(); render(); };
   ACT.matElegir = async () => { const r = await bridge.materialElegir(); if (!r) return; const v = viaje(); if (await escanear(v, r)) { render(); toast('📁 Carpeta leída: ' + v.material.archivos.length + ' archivos', 5000); } };
   ACT.matReleer = async () => { const v = viaje(); if (await escanear(v, R(v).ruta)) { render(); toast('🔄 Carpeta releída'); } };
   ACT.matQuitar = async () => { if (!(await confirmar('¿Quitar la carpeta de este viaje? No se borra nada de tu PC.'))) return; delete viaje().material; await guardar(); render(); };
@@ -99,5 +165,5 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
     const r = await bridge.materialFotogramas(R(viaje()).ruta, el.dataset.rel);
     toast(r.error ? '⚠️ ' + r.error : '🎞️ Hecho: se ha abierto su carpeta. Arrastra esa imagen al chat de Claude.', 9000);
   };
-  return { tab, txtPeticion, temas };
+  return { tab, txtPeticion, temas, peticionResumen };
 })();

@@ -212,7 +212,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     }
     return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🤖 Pedir todo a Claude en una sola petición</h3>
       <div class="sub">La app junta lo que necesita tu viaje (${esc(dest || 'destino')}) en un solo texto. Se abre Claude de escritorio con la petición, tú envías, copias su respuesta y la pegas aquí: la app la convierte en opciones que puedes <b>elegir para el presupuesto</b>, con el enlace ya preparado para reservar.</div>
-      <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}${v.material ? `<label class="chip ${(v.claudeSel || {}).material === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="material" ${(v.claudeSel || {}).material === false ? '' : 'checked'}>📁 Mi material (${v.material.archivos.length} archivos)</label>` : ''}</div>
+      <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}${v.material || (v.apuntes || []).length ? `<label class="chip ${(v.claudeSel || {}).material === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="material" ${(v.claudeSel || {}).material === false ? '' : 'checked'}>📁 Mi material y apuntes (${(v.material ? v.material.archivos.length + ' archivos' : '') + (v.material && (v.apuntes || []).length ? ', ' : '') + ((v.apuntes || []).length ? v.apuntes.length + ' apuntes' : '')})</label>` : ''}</div>
       <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ccCopiar" data-abrir="1" ${sel.length ? '' : 'disabled'}>🤖 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" ${sel.length ? '' : 'disabled'}>Solo copiar</button><button class="btn sec" data-act="ccVer">👁 Ver el texto</button></div>
       <div class="sub" style="font-size:12px;margin-top:6px">Si la petición cabe, se abre ya escrita; si es muy larga queda copiada y solo pulsas Ctrl+V en Claude. ¿Sin Claude? Usa las pestañas Alojamiento, Vuelos, Actividades… que buscan por tu cuenta con enlaces ya preparados.</div>
       <details style="margin-top:12px" ${r ? '' : 'open'}><summary style="cursor:pointer"><b>Respuesta de Claude</b>${r ? ' · guardada el ' + new Date(r.fecha).toLocaleString('es-ES') : ''}</summary>
@@ -268,6 +268,6 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
   };
 
   const pista = () => `<div class="info" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🤖 <span>¿Prefieres que Claude lo busque todo de una vez? Pídeselo en una sola petición.</span> <button class="btn sec peq" data-act="ccIr">Abrir «Pedir a Claude»</button></div>`;
-  return { tab, pista, peticion, peticionChollos, seccionGuardada, parse, itemDeFila, parseEur, SECC };
+  return { tab, pista, md: mdTexto, peticion, peticionChollos, seccionGuardada, parse, itemDeFila, parseEur, SECC };
 })();
 window.ClaudeCopia = ClaudeCopia;
