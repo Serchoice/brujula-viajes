@@ -20,7 +20,7 @@ window.Material = (() => {
 
   function temas(v) {
     const m = R(v); if (!m) return [];
-    return TEMAS.map(([n, re]) => { const arch = m.archivos.filter(a => incl(v, a) && (re.test(a.rel) || re.test(m.textos[a.rel] || '') || re.test((m.notas || {})[a.rel] || ''))); return { n, k: arch.length }; }).filter(t => t.k);
+    return TEMAS.map(([n, re]) => { const arch = m.archivos.filter(a => incl(v, a) && (re.test(a.rel) || re.test(m.textos[a.rel] || '') || re.test((m.ocr || {})[a.rel] || '') || re.test((m.notas || {})[a.rel] || ''))); return { n, k: arch.length }; }).filter(t => t.k);
   }
 
   // Texto que se añade a la petición para Claude
@@ -30,18 +30,19 @@ window.Material = (() => {
     const por = {}; act.forEach(a => { (por[a.tipo] = por[a.tipo] || []).push(a); });
     const lin = act.slice(0, 80).map(a => `- ${ICO[a.tipo] || ''} ${a.rel}${(m.notas || {})[a.rel] ? ' → MIS NOTAS: ' + m.notas[a.rel] : ''}`).join('\n');
     const tx = Object.entries(m.textos || {}).filter(([r]) => act.some(a => a.rel === r)).map(([r, t]) => `### Contenido de «${r}»\n${t.slice(0, 2500)}`).join('\n\n');
+    const oc = Object.entries(m.ocr || {}).filter(([r, t]) => t && act.some(a => a.rel === r)).map(([r, t]) => `### Texto que sale en pantalla en «${r}» (leído por OCR, puede tener fallos)\n${t.slice(0, 1800)}`).join('\n\n');
     const t = temas(v).map(x => x.n).join(', ');
     return `## MI MATERIAL YA RECOPILADO (carpeta del viaje)
 Tengo guardados ${act.length} archivos: ${Object.entries(por).map(([k, l]) => l.length + ' ' + k).join(', ')}.${t ? ' Temas que aparecen: ' + t + '.' : ''}
 ${lin}
-${tx ? '\n' + tx + '\n' : ''}
+${tx ? '\n' + tx + '\n' : ''}${oc ? '\n' + oc + '\n' : ''}
 Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de los documentos y de mis notas), compáralo con lo que encuentres y dime si hay algo mejor. Los vídeos y capturas no los puedes ver desde aquí; si hace falta, los pegaré en el chat aparte. Si de mi material se deduce algo que NO te he pedido en las secciones (un sitio, una actividad, un alojamiento concreto), añádelo al final en «## EXTRAS DE MI MATERIAL» con una tabla (Opción | Por qué | Precio total (€) | Enlace).`;
   }
 
   async function escanear(v, ruta) {
     const r = await bridge.materialEscanear(ruta); if (r.error) { toast('⚠️ ' + r.error, 6000); return false; }
     const ant = R(v) || {};
-    v.material = { ruta, fecha: r.fecha, archivos: r.archivos.map(a => ({ rel: a.rel, nombre: a.nombre, tipo: a.tipo, tam: a.tam })), textos: r.textos, cortado: r.cortado, notas: ant.notas || {}, excluidos: ant.excluidos || {} };
+    v.material = { ruta, fecha: r.fecha, archivos: r.archivos.map(a => ({ rel: a.rel, nombre: a.nombre, tipo: a.tipo, tam: a.tam })), textos: r.textos, cortado: r.cortado, notas: ant.notas || {}, excluidos: ant.excluidos || {}, ocr: ant.ocr || {} };
     await guardar(); return true;
   }
 
@@ -57,13 +58,15 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
       <label style="display:flex;gap:6px;align-items:center;flex:1 1 260px"><input type="checkbox" data-act="matIncl" data-rel="${esc(a.rel)}" ${incl(v, a) ? 'checked' : ''}> ${ICO[a.tipo] || '📎'} <b>${esc(a.nombre)}</b> <span class="sub" style="font-size:12px">${tam(a.tam)}</span></label>
       <input type="text" data-notamat="${esc(a.rel)}" value="${esc((m.notas || {})[a.rel] || '')}" placeholder="${a.tipo === 'video' ? 'Qué cuenta este vídeo (lugares, precios…)' : 'Nota opcional'}" style="flex:2 1 240px">
       <button class="btn sec peq" data-act="matAbrir" data-rel="${esc(a.rel)}">Abrir</button>${a.tipo === 'video' ? `<button class="btn borde peq" data-act="matFotos" data-rel="${esc(a.rel)}" title="Crea una imagen con 9 momentos del vídeo para pegarla en Claude">🎞️ Fotogramas</button>` : ''}
-      ${m.textos[a.rel] ? `<span class="etiqueta verde" title="La app ha leído su texto y lo incluirá en la petición">texto leído</span>` : ''}</div>`;
+      ${['video', 'imagen'].includes(a.tipo) ? `<button class="btn borde peq" data-act="matOcr" data-rel="${esc(a.rel)}" title="Lee el texto escrito en la imagen o en 8 momentos del vídeo">🔎 Leer texto</button>` : ''}
+      ${m.textos[a.rel] ? `<span class="etiqueta verde" title="La app ha leído su texto y lo incluirá en la petición">texto leído</span>` : ''}${(m.ocr || {})[a.rel] ? `<span class="etiqueta verde">texto en pantalla leído</span>` : ''}
+      ${(m.ocr || {})[a.rel] ? `<details style="flex:1 1 100%"><summary class="sub" style="cursor:pointer">Ver el texto leído</summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0">${esc(m.ocr[a.rel])}</pre></details>` : ''}</div>`;
     return `<div class="panel"><h3 style="margin-top:0">📁 Material del viaje</h3>
       <div class="sub" style="word-break:break-all">${esc(m.ruta)} · ${m.archivos.length} archivos${m.cortado ? ' (hay más; se muestran los primeros 400)' : ''} · leída el ${new Date(m.fecha).toLocaleString('es-ES')}</div>
       <div class="chips" style="margin:8px 0">${Object.entries(cnt).map(([k, n]) => `<span class="etiqueta">${ICO[k]} ${n} ${k}</span>`).join('')}</div>
-      <div class="acciones" style="flex-wrap:wrap"><button class="btn sec peq" data-act="matCarpeta">📂 Abrir la carpeta</button><button class="btn sec peq" data-act="matReleer">🔄 Releer</button><button class="btn sec peq" data-act="matElegir">Cambiar carpeta</button><button class="btn sec peq" data-act="matQuitar">Quitar</button></div></div>
+      <div class="acciones" style="flex-wrap:wrap"><button class="btn sec peq" data-act="matCarpeta">📂 Abrir la carpeta</button><button class="btn sec peq" data-act="matReleer">🔄 Releer</button><button class="btn peq" data-act="matOcrTodos" title="Lee el texto en pantalla de todas las imágenes y vídeos marcados">🔎 Leer texto de imágenes y vídeos</button><button class="btn sec peq" data-act="matElegir">Cambiar carpeta</button><button class="btn sec peq" data-act="matQuitar">Quitar</button></div></div>
       <div class="panel"><h3 style="margin-top:0">💡 Temas detectados</h3>${ts.length ? `<div class="chips">${ts.map(t => `<span class="etiqueta naranja">${esc(t.n)} · ${t.k}</span>`).join('')}</div>` : '<div class="sub">No detecto temas por los nombres y textos. Añade notas a los archivos.</div>'}
-      <div class="sub" style="font-size:12px;margin-top:8px">Se deducen de los nombres, de los textos de documentos y hojas y de tus notas. Los vídeos y las imágenes no se pueden «ver» desde la app: <b>anota</b> qué cuentan, o usa 🎞️ Fotogramas y pega esa imagen en Claude. Todo lo marcado se añade solo a la petición de «🤖 Pedir a Claude».</div>
+      <div class="sub" style="font-size:12px;margin-top:8px">Se deducen de los nombres, de los textos de documentos y hojas y de tus notas. De imágenes y vídeos la app <b>lee el texto escrito en pantalla</b> (botón 🔎 Leer texto); no entiende las imágenes ni la voz: <b>anota</b> qué cuentan, o usa 🎞️ Fotogramas y pega esa imagen en Claude. Todo lo marcado se añade solo a la petición de «🤖 Pedir a Claude».</div>
       <div class="acciones" style="margin-top:10px"><button class="btn" data-act="ccIr">🤖 Ir a «Pedir a Claude»</button></div></div>
       <div class="panel"><h3 style="margin-top:0">Archivos</h3>${Object.entries(grupos).map(([d, l]) => `<div style="margin:10px 0 2px"><b>📁 ${esc(d)}</b></div>${l.map(fila).join('')}`).join('')}</div>`;
   }
@@ -79,6 +82,18 @@ Cómo usarlo: parte de lo que ya tengo (hoteles, precios, enlaces y fechas de lo
   ACT.matCarpeta = () => bridge.materialAbrir(R(viaje()).ruta, '');
   ACT.matAbrir = async el => { const e = await bridge.materialAbrir(R(viaje()).ruta, el.dataset.rel); if (e) toast('⚠️ ' + e); };
   ACT.matIncl = async el => { const m = R(viaje()); m.excluidos = m.excluidos || {}; if (el.checked) delete m.excluidos[el.dataset.rel]; else m.excluidos[el.dataset.rel] = true; await guardar(); };
+  async function ocrUno(rel) {
+    const v = viaje(), m = R(v); const r = await bridge.materialOcr(m.ruta, rel);
+    if (r.error) { toast('⚠️ ' + r.error, 6000); return false; }
+    m.ocr = m.ocr || {}; if (r.texto) m.ocr[rel] = r.texto; else delete m.ocr[rel]; await guardar(); return !!r.texto;
+  }
+  ACT.matOcr = async el => { toast('🔎 Leyendo el texto… unos segundos', 15000); const ok = await ocrUno(el.dataset.rel); render(); toast(ok ? '🔎 Texto leído y añadido a la petición' : 'No encontré texto legible en ese archivo', 6000); };
+  ACT.matOcrTodos = async () => {
+    const v = viaje(), m = R(v), l = m.archivos.filter(a => ['video', 'imagen'].includes(a.tipo) && incl(v, a));
+    if (!l.length) return toast('No hay imágenes ni vídeos marcados');
+    let n = 0; for (let i = 0; i < l.length; i++) { toast('🔎 Leyendo ' + (i + 1) + ' de ' + l.length + ': ' + l[i].nombre, 60000); if (await ocrUno(l[i].rel)) n++; }
+    render(); toast('🔎 Hecho: texto leído en ' + n + ' de ' + l.length + ' archivos', 7000);
+  };
   ACT.matFotos = async el => {
     toast('🎞️ Preparando fotogramas… puede tardar unos segundos', 8000);
     const r = await bridge.materialFotogramas(R(viaje()).ruta, el.dataset.rel);

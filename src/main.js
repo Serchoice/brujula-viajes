@@ -582,6 +582,35 @@ ipcMain.handle('material:fotogramas', async (e, base, rel) => {
   finally { try { win.destroy(); } catch (e) { /* ya cerrada */ } }
 });
 
+// Fotogramas sueltos de un vídeo (para leer el texto que sale en pantalla)
+async function capturarFrames(abs, n) {
+  const tmp = path.join(os.tmpdir(), 'bv-frames.html'); fs.writeFileSync(tmp, '<!doctype html><meta charset="utf-8"><body></body>');
+  const win = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, contextIsolation: true, webSecurity: false, backgroundThrottling: false } });
+  try {
+    await win.loadFile(tmp);
+    const url = require('url').pathToFileURL(abs).href;
+    const lista = await Promise.race([win.webContents.executeJavaScript(`(async () => {
+      const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = ${JSON.stringify(url)}; document.body.appendChild(v);
+      await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error('formato no compatible')); });
+      const d = v.duration || 1, N = ${n}, W = Math.min(1080, v.videoWidth || 720), H = Math.round(W * (v.videoHeight || 405) / (v.videoWidth || 720)), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), out = [];
+      for (let i = 0; i < N; i++) { v.currentTime = Math.min(d - 0.1, d * (i + 0.5) / N); await new Promise(r => { v.onseeked = r; }); x.drawImage(v, 0, 0, W, H); out.push(c.toDataURL('image/png').split(',')[1]); }
+      return out;
+    })()`), new Promise((_, ko) => setTimeout(() => ko(new Error('tardó demasiado')), 90000))]);
+    return lista.map(b => Buffer.from(b, 'base64'));
+  } finally { try { win.destroy(); } catch (e) { /* ya cerrada */ } }
+}
+// Lee el texto de una imagen o de los fotogramas de un vídeo (OCR local)
+ipcMain.handle('material:ocr', async (e, base, rel) => {
+  const abs = Material.dentro(base, rel); if (!abs || !fs.existsSync(abs)) return { error: 'No encuentro el archivo' };
+  try {
+    const tipo = Material.tipoDe(path.extname(abs).toLowerCase());
+    const ims = tipo === 'video' ? await capturarFrames(abs, 8) : tipo === 'imagen' ? [abs] : null;
+    if (!ims) return { error: 'Solo se lee texto en imágenes y vídeos' };
+    const texto = await require('./ocr').leer(ims);
+    return { texto };
+  } catch (err) { return { error: 'No pude leerlo: ' + err.message }; }
+});
+
 ipcMain.handle('claude:abrir', async (_e, texto) => {
   texto = String(texto || ''); clipboard.writeText(texto);
   const app_ = await hayClaudeEscritorio(), enc = encodeURIComponent(texto);
