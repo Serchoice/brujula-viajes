@@ -209,7 +209,7 @@ function tTraslados(v) {
     <div class="sub">Cómo ir de casa al ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} y del ${v.transporte === 'avion' ? 'aeropuerto' : 'tren'} de destino a tu alojamiento: distancia, opciones, tiempo y precio aproximado. Te recomiendo la mejor y tú das el visto bueno.</div></div>
     <button class="btn" data-act="calcTraslados">🧭 ${c ? 'Recalcular' : 'Calcular'} traslados</button></div>
     ${!['avion', 'tren', 'ave'].includes(v.transporte) ? '<div class="info">Este viaje es en coche: no necesitas traslados entre medios de transporte.</div>' : ''}
-    <div id="trasEstado"></div></div>${ClaudeCopia.panel('traslados')}`;
+    <div id="trasEstado"></div></div>${ClaudeCopia.pista()}`;
   if (!c || !c.tramos) return kpisSafe(v) + intro;
   const per = Math.max(1, +v.personas || 1);
   const bloques = c.tramos.map(t => {

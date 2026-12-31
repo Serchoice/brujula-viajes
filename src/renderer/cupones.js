@@ -165,7 +165,7 @@ const Cupones = (() => {
   }
   function tab(v) {
     const g = v.cuponesGuardados || [];
-    return `${ClaudeCopia.panel('cupones')}
+    return `${ClaudeCopia.seccionGuardada('cupones')}
       ${conocidosHtml(v)}
       ${g.length ? `<div class="panel"><h3 style="margin-top:0">📌 Cupones guardados en tu viaje (${g.length})</h3><div class="tarjetas">${g.map((c, i) => tarjeta(c, i, true)).join('')}</div></div>` : ''}`;
   }

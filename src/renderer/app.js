@@ -250,7 +250,7 @@ ACT.guardarViaje = async () => {
 };
 
 // ------------------------------------------------------------------ Vista de viaje
-const TABS = [['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones y chollos'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
+const TABS = [['claude', '🤖 Pedir a Claude'], ['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones y chollos'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
 // Pestañas según lo elegido en el cuestionario: transporte(s), viaje temático, rutas de naturaleza
 const tabsDe = v => TABS.filter(([k]) => !(k === 'vuelos' && !Calc.usa(v, 'avion')) && !(k === 'trenes' && !Calc.usa(v, 'tren', 'ave')) && !(k === 'traslados' && (Calc.enTramos(v) || !Calc.usa(v, 'avion', 'tren', 'ave'))) && !(k === 'coche' && !Calc.usa(v, 'alquiler', 'avion', 'tren', 'ave'))
   && !(k === 'tematico' && !(window.Temas && Temas.tema(v))) && !(k === 'naturaleza' && v.quiereRutas === false) && !(k === 'comida' && v.quiereComida === false));
@@ -258,7 +258,7 @@ function vViaje() {
   const v = viaje(); if (!v) return vInicio();
   if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
   const tabs = tabsDe(v).map(([k, l]) => [k, k === 'ruta' && Calc.usa(v, 'avion') && !Calc.usaCoche(v) ? '✈️ Distancia y vuelo' : l]).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
-  const cuerpo = ({ resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
+  const cuerpo = ({ claude: v => ClaudeCopia.tab(v), resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
     <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
     <div class="acciones"><button class="btn" data-act="cambiosRapidos" title="Añadir días, paradas, cambiar vuelos o coche de alquiler sin rehacer nada">✏️ Cambios rápidos</button><button class="btn sec" data-act="editar">Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
@@ -317,7 +317,7 @@ function tTematico(v) {
     <button class="btn sec peq" data-act="editar">Cambiar temática</button></div><div style="margin-top:14px">${sel}
     ${dest_.length ? `<h3>⭐ Imprescindibles en ${esc(dest)}</h3><div class="proveedores">${tarj}</div>` : (dest ? `<div class="info">No tengo una selección propia para ${esc(dest)} en esta temática; usa las búsquedas de abajo, que se adaptan a cualquier destino.</div>` : '')}
     ${dest ? grupos : '<div class="aviso">Añade un destino en el cuestionario para afinar las búsquedas.</div>'}</div></div>
-    ${dest ? ClaudeCopia.panel('ideas') : ''}
+    ${dest ? ClaudeCopia.pista() : ''}
     <div class="dos-col"><div class="panel"><h3 style="margin-top:0">💡 Sugerencias</h3><ul style="line-height:1.7">${t.ideas.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>
     ${t.destinos.length ? `<div class="panel"><h3 style="margin-top:0">🧭 Otros destinos para esta temática</h3><div class="chips">${t.destinos.map(d => `<span class="chip" data-act="temaNuevo" data-k="${v.tematica}" data-d="${esc(d)}">${esc(d)}</span>`).join('')}</div><p class="sub" style="font-size:12px">Pulsa uno para crear un nuevo viaje temático con ese destino.</p></div>` : ''}</div>`;
 }
@@ -652,7 +652,10 @@ function guardarEnlace(d) {
   if (!v) return toast('Abre primero un viaje para guardar el enlace en él.');
   let host = ''; try { host = new URL(d.url).hostname.replace(/^www\./, ''); } catch { /* sin host */ }
   const cat = CAT_DE_TAB[S.tab] || (/booking|airbnb|hotel|rural|camping/.test(host) ? 'alojamiento' : /renfe|iryo|ouigo|trainline|omio/.test(host) ? 'tren' : /flight|vuelo|skyscanner|ryanair|vueling|iberia|kayak|momondo/.test(host) ? 'vuelo' : /car|coche/.test(host) ? 'coche' : /getyourguide|civitatis|tiqets|ticket/.test(host) ? 'actividad' : 'otros');
-  formItem({ id: uid(), cat, estado: 'opcion', modo: cat === 'alojamiento' ? 'total' : 'persona', concepto: (d.title || '').replace(/\s*[-|·–]\s*(Google|Booking\.com|Tripadvisor).*$/i, '').slice(0, 120), proveedor: host, url: d.url }, 'Guardar en “' + esc(v.nombre) + '”');
+  const ex = window.PaginaItem ? PaginaItem.desde(d, /detalles? de los vuelos|flight details/i.test(d.texto || '') ? 'vuelo' : cat, v) : {};
+  const base = { id: uid(), cat, estado: 'opcion', modo: cat === 'alojamiento' ? 'total' : 'persona', concepto: (d.title || '').replace(/\s*[-|·–]\s*(Google|Booking\.com|Tripadvisor).*$/i, '').slice(0, 120), proveedor: host, url: d.url };
+  const it = Object.assign(base, ex); if (ex.cat) it.cat = ex.cat;
+  formItem(it, 'Guardar en “' + esc(v.nombre) + '”' + (ex.precio || ex.hora ? ' · datos rellenados desde la página, revísalos' : ''));
 }
 
 // --------- Presupuesto

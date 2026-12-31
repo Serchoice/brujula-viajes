@@ -12,8 +12,8 @@ function avisoClave() { return ''; }
 
 // ---------- Panel común
 function panelAuto(tab) {
-  if (tab === 'comida') return ClaudeCopia.panel('comida');
-  return ClaudeCopia.panel(tab) + panelAutoGratis(tab);
+  if (tab === 'comida') return ClaudeCopia.pista();
+  return ClaudeCopia.pista() + panelAutoGratis(tab);
 }
 function panelAutoGratis(tab) {
   const v = viaje(); const r = AUTO[autoKey(tab)];
@@ -623,4 +623,4 @@ async function autoInvestigar(v, tipo) {
   items.sort((a, b) => a.orden - b.orden);
   return { items: items.slice(0, 24), fuente: 'YouTube, blogs y artículos', nota: '“' + q.web + '”' };
 }
-function panelInvestigar(tipo) { return ClaudeCopia.panel(tipo === 'invNat' ? 'naturaleza' : 'ideas'); }
+function panelInvestigar(tipo) { return ClaudeCopia.pista(); }

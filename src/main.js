@@ -199,7 +199,9 @@ async function guardarDesdeNavegador(win) {
     })()`).catch(() => []);
     if (lista.length) { mainWin.webContents.send('browser:pick-links', lista.map(l => ({ ...l, url: limpiarUrl(l.url) }))); mainWin.focus(); return; }
   }
-  enviarGuardar({ url, title });
+  // Texto de la página (para que la app rellene sola horarios, fechas y precios del vuelo, alojamiento…)
+  const texto = await win.webContents.executeJavaScript('document.body ? document.body.innerText.slice(0, 40000) : ""').catch(() => '');
+  enviarGuardar({ url, title, texto });
 }
 
 // ---------- Peticiones HTTP desde el proceso principal (sin restricciones CORS) ----------
@@ -540,6 +542,20 @@ async function printHtml(html) {
 }
 
 // ---------- IPC ----------
+// Abre Claude de escritorio (si está instalado) con la petición ya escrita; si no, la web
+const { execFile } = require('child_process');
+function hayClaudeEscritorio() {
+  if (process.platform !== 'win32') return Promise.resolve(process.platform === 'darwin');
+  return new Promise(res => execFile('reg', ['query', 'HKEY_CLASSES_ROOT\\claude'], { windowsHide: true }, err => res(!err)));
+}
+ipcMain.handle('claude:abrir', async (_e, texto) => {
+  texto = String(texto || ''); clipboard.writeText(texto);
+  const app_ = await hayClaudeEscritorio(), enc = encodeURIComponent(texto);
+  const rellena = enc.length <= 6500; // enlaces muy largos no los acepta Windows: se deja copiado para pegar
+  const base = app_ ? 'claude://claude.ai/new' : 'https://claude.ai/new';
+  try { await shell.openExternal(base + (rellena ? '?q=' + enc : '')); } catch { await shell.openExternal('https://claude.ai/new'); return { app: false, rellena: false }; }
+  return { app: app_, rellena };
+});
 // Documentos del viaje (billetes, reservas…): se copian a la carpeta de datos de la app
 ipcMain.handle('docs:add', async (_e, viajeId) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, { title: 'Añadir documentos al viaje', properties: ['openFile', 'multiSelections'] });

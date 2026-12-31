@@ -253,7 +253,7 @@ function tComida(v) {
     <div style="margin-top:14px">${selDest(v)}<form class="form" id="fCom">${formComida(p, { tema: !!(window.Temas && Temas.tema(v)), desde: alojElegido(v, dest) ? 'ok' : 'sinAloj' })}
     <div class="campo"><label class="titulo">Filtro estricto</label><div class="chips"><label class="chip"><input type="checkbox" name="cSolo" ${p.soloConfirmado ? 'checked' : ''}>Mostrar solo locales con la dieta/niños confirmados</label></div></div></form>
     <div class="acciones" style="margin-top:12px"><button class="btn" data-act="buscarCom">🔍 Buscar restaurantes y bares</button><span class="sub" style="font-size:12px;align-self:center">Mapa abierto (OpenStreetMap). Para precios y opiniones usa «Pedírselo a Claude».</span></div></div></div>
-    ${ClaudeCopia.panel('comida')}
+    ${ClaudeCopia.pista()}
     <div class="panel"><h3 style="margin-top:0">Locales cercanos en el mapa abierto</h3><p class="sub">Pulsa “Buscar restaurantes y bares” arriba para ver teléfonos, cartas y dietas de OpenStreetMap.</p><div id="resCom">${r ? pintarCom(v, r) : ''}</div></div>
     <div class="panel"><h3 style="margin-top:0">Precios, opiniones y reservas</h3><div class="proveedores">${enlaces.map(([n, d, u]) => `<div class="prov"><div class="nombre">${n}</div><div class="nota">${d}</div><div class="acciones"><button class="btn peq" data-act="abrir" data-url="${esc(u)}" data-titulo="${n}">🔍 Buscar</button></div></div>`).join('')}</div>
     <p class="sub" style="font-size:12px">OpenStreetMap no recoge el rango de precios: para filtrar por precio usa Google Maps, TheFork o Tripadvisor (ya incluyen tu filtro en la búsqueda).</p></div>`;

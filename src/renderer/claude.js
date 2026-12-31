@@ -1,163 +1,272 @@
 'use strict';
-/* global bridge, ACT, S, DB, viaje, guardar, render, esc, toast, modal, confirmar, $, Calc, Temas, Conocidos, FormsExtra, destActual, aj */
-// «Copiar para Claude»: en vez de buscadores de pago o claves, la app prepara una petición completa con los datos del viaje,
-// el usuario la pega en Claude (que sí navega y comprueba), y pega aquí la respuesta para guardarla en el viaje.
+/* global bridge, ACT, S, DB, viaje, guardar, render, esc, uid, toast, modal, confirmar, $, Calc, Temas, Conocidos, FormsExtra, ProvUtil, aj */
+// Pestaña «🤖 Pedir a Claude»: UNA sola petición con todo lo que necesita el viaje (alojamiento por paradas, vuelos desde el aeropuerto,
+// coche, traslados, actividades, rutas, restaurantes, cupones y chollos). Se abre Claude de escritorio con la petición, se pega su respuesta
+// y la app la convierte en opciones que se pueden ELEGIR para sumarlas al presupuesto.
 const ClaudeCopia = (() => {
-  const TITULOS = { alojamiento: 'alojamientos', vuelos: 'vuelos', coche: 'coches de alquiler', traslados: 'traslados', actividades: 'actividades y entradas', naturaleza: 'rutas y rincones naturales', comida: 'restaurantes y bares', ideas: 'ideas del viaje temático', cupones: 'cupones y chollos' };
   const fe = d => (d ? Calc.fecha(d) : '—');
   const hoyTxt = () => new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const destAct = v => ((v.destinos || []).filter(Boolean)[0]) || '';
 
-  function resumenViaje(v, dest, vp) {
+  const SECC = [
+    { k: 'alojamiento', h: 'ALOJAMIENTO', cat: 'alojamiento', modo: 'total', aplica: () => true },
+    { k: 'vuelos', h: 'VUELOS', cat: 'vuelo', modo: 'total', aplica: v => Calc.usa(v, 'avion') },
+    { k: 'coche', h: 'COCHE DE ALQUILER', cat: 'coche', modo: 'total', aplica: v => Calc.usa(v, 'alquiler') },
+    { k: 'traslados', h: 'TRASLADOS', cat: 'traslado', modo: 'total', aplica: v => !Calc.enTramos(v) && Calc.usa(v, 'avion', 'tren', 'ave') },
+    { k: 'actividades', h: 'ACTIVIDADES Y ENTRADAS', cat: 'actividad', modo: 'total', aplica: () => true },
+    { k: 'naturaleza', h: 'RUTAS Y NATURALEZA', cat: 'actividad', modo: 'total', aplica: v => v.quiereRutas !== false },
+    { k: 'comida', h: 'RESTAURANTES Y BARES', cat: 'comida', modo: 'persona', aplica: v => v.quiereComida !== false },
+    { k: 'ideas', h: 'IDEAS DEL VIAJE TEMÁTICO', cat: 'actividad', modo: 'persona', aplica: v => !!(window.Temas && Temas.tema && Temas.tema(v)) },
+    { k: 'cupones', h: 'CUPONES Y CHOLLOS', cat: null, aplica: () => true }
+  ];
+  const seleccion = v => { const s = v.claudeSel || {}; return SECC.filter(x => x.aplica(v) && s[x.k] !== false); };
+
+  // ---------- Texto de la petición
+  const aeroTxt = (iata, ciudad) => {
+    const c = String(iata || '').toUpperCase(); const a = (window.AEROPUERTOS || []).find(x => x[0] === c);
+    return a ? `${a[1].replace(/ (International )?Airport$/i, '')} (${c})${a[2] ? ', ' + a[2] : ''}` : (c ? c : `el aeropuerto internacional mejor conectado cerca de ${ciudad || 'allí'}`);
+  };
+  function iatas(v) {
+    let o = v.iataOrigen, d = v.iataDestino;
+    try { if (!o && window.ProvUtil) o = ProvUtil.iata('', v.origen); if (!d && window.ProvUtil) d = ProvUtil.iata('', destAct(v)); } catch (e) { /* sin tabla */ }
+    return [o, d];
+  }
+
+  function resumenViaje(v) {
     const ps = Calc.paradas(v), g = Calc.grupo(v), dests = (v.destinos || []).filter(Boolean), tema = window.Temas && Temas.tema ? Temas.tema(v) : null;
     const elegidos = Calc.unicos((v.items || []).filter(i => i.estado === 'elegida' || i.estado === 'reservada'));
-    return `## Mi viaje
+    return `## MI VIAJE
 - Nombre: ${v.nombre || '(sin nombre)'}
-- Origen: ${v.origen || '—'} · Destino(s): ${dests.join(' → ') || '—'}
-- Fechas del viaje: ${fe(v.ida)} → ${fe(v.vuelta)} (${Calc.noches(v)} noches)
+- Vivo en: ${v.origen || '—'} (es mi ciudad de residencia, NO el punto de partida de los vuelos)
+- Destino(s): ${dests.join(' → ') || '—'}
+- Fechas: ${fe(v.ida)} → ${fe(v.vuelta)} (${Calc.noches(v)} noches)
 ${ps.length > 1 ? ps.map(p => `  · ${p.destino}: ${p.noches ? p.noches + ' noches (' + fe(p.ida) + ' → ' + fe(p.vuelta) + ')' : 'solo de paso'}`).join('\n') + '\n' : ''}- Viajamos: ${Calc.txtGrupo(v)}, ${g.habs} habitación(es)
-- Transporte: ${Calc.txtTransportes(v)}${tema ? '\n- Temática del viaje: ' + tema.nombre : ''}${v.presupuestoMax ? '\n- Presupuesto máximo total: ' + v.presupuestoMax + ' €' : ''}${v.notas ? '\n- Notas: ' + v.notas : ''}
-${elegidos.length ? '- Ya elegido/reservado: ' + elegidos.map(i => `${i.concepto}${i.paradaNombre ? ' (' + i.paradaNombre + ')' : ''}`).slice(0, 12).join('; ') : ''}`;
+- Transporte: ${Calc.txtTransportes(v)}${tema ? '\n- Temática: ' + tema.nombre : ''}${v.presupuestoMax ? '\n- Presupuesto máximo total: ' + v.presupuestoMax + ' €' : ''}${v.notas ? '\n- Notas: ' + v.notas : ''}${elegidos.length ? '\n- Ya elegido o reservado: ' + elegidos.map(i => i.concepto + (i.paradaNombre ? ' (' + i.paradaNombre + ')' : '')).slice(0, 12).join('; ') : ''}`;
   }
 
-  const FORMATO = 'Respóndeme con una tabla (Markdown) y, debajo, «Mi recomendación» con la mejor opción y por qué. Pon los precios TOTALES para mi grupo y mis fechas, y un enlace directo a cada opción. No inventes datos: si algo no lo has podido comprobar, dilo.';
-
-  // Cada tipo devuelve el encargo concreto
-  const ENCARGOS = {
-    alojamiento(v, dest, vp) {
-      const ps = Calc.paradas(v), p = ps.length > 1 ? ps[S.destSel || 0] : null;
-      const ser = (v.servicios || []).map(k => Calc.SERV[k]).filter(Boolean);
+  const ENCARGO = {
+    alojamiento(v) {
+      const ps = Calc.paradas(v), ser = (v.servicios || []).map(k => Calc.SERV[k]).filter(Boolean);
       const cod = ((window.Conocidos && Conocidos.codigos()) || []).find(c => /quehoteles/i.test(c.sitio));
-      return `Busca alojamiento en ${dest}${p ? ` para ${p.noches} noches (${fe(p.ida)} → ${fe(p.vuelta)})` : ` del ${fe(v.ida)} al ${fe(v.vuelta)}`}.
+      const paradas = (ps.length ? ps : [{ destino: destAct(v), noches: Calc.noches(v), ida: v.ida, vuelta: v.vuelta }]).filter(p => p.noches);
+      return `Busca alojamiento para ${paradas.length > 1 ? 'CADA parada (una tabla por parada, cada una con su encabezado «### Alojamiento en NOMBRE»)' : 'el destino'}:
+${paradas.map(p => `- ${p.destino}: ${p.noches} noches (${fe(p.ida)} → ${fe(p.vuelta)})`).join('\n')}
 Tipo: ${Calc.tiposAloj(v).map(k => Calc.ALOJ[k] || k).join(', ') || 'cualquiera'}. ${ser.length ? (v.serviciosModo === 'obligatorio' ? 'Servicios OBLIGATORIOS: ' : 'Servicios preferentes: ') + ser.join(', ') + '.' : ''} ${v.precioModo === 'rango' ? `Precio: entre ${v.precioMin || 0} y ${v.precioMax || '∞'} € por noche.` : ''}
-Compara Booking, Quehoteles.com, Airbnb, Trivago, Google Hoteles y la web oficial de cada alojamiento (a veces reservar directo sale más barato). Incluye también pueblos cercanos si salen mejor de precio.
-Columnas: Alojamiento | Tipo | Localidad y km al centro | Valoración (nº de opiniones) | Servicios | Cancelación | Precio total | Dónde está más barato | Enlace.
-${cod ? `Revisa si el código de creador ${cod.codigo} (${cod.descuento}, sin verificar) funciona en Quehoteles y calcula el precio con él.` : ''}`;
+Compara Booking, Quehoteles.com, Airbnb, Trivago, Google Hoteles y la web oficial de cada alojamiento; incluye pueblos cercanos si salen mejor de precio. Columnas: Opción | Tipo | Localidad y km al centro | Valoración | Servicios | Cancelación | Precio total (€) | Dónde está más barato | Enlace.
+${cod ? `Revisa si el código ${cod.codigo} (${cod.descuento}, sin verificar) funciona en Quehoteles y, si sí, da el precio con él.` : ''}`;
     },
     vuelos(v) {
-      return `Busca los vuelos más baratos de ${v.origen || '—'} (${v.iataOrigen || 'aeropuerto de salida por determinar'}) a ${(v.destinos || [])[0] || '—'} (${v.iataDestino || 'aeropuerto de llegada por determinar'}), ida ${fe(v.ida)} y vuelta ${fe(v.vuelta)}, para ${Calc.txtGrupo(v)}.
-Mira Google Flights, Skyscanner, Kayak y Momondo. Incluye también ±3 días de flexibilidad y aeropuertos cercanos si ahorran dinero, y dime si merece la pena.
-Columnas: Aerolínea | Fechas y horarios | Escalas y duración | Equipaje incluido | Precio total para el grupo | Enlace. Marca los «chollos» (más de un 15 % por debajo de lo normal).`;
+      const [o, d] = iatas(v);
+      return `Busca los vuelos más baratos desde el AEROPUERTO ${aeroTxt(o, v.origen)} (NO busques desde la ciudad de ${v.origen || 'residencia'}: sale desde ese aeropuerto) hasta el aeropuerto ${aeroTxt(d, destAct(v))}, ida ${fe(v.ida)} y vuelta ${fe(v.vuelta)}, para ${Calc.txtGrupo(v)}.
+Mira Google Flights, Skyscanner, Kayak y Momondo. Incluye ±3 días y aeropuertos cercanos solo si ahorran de verdad. Columnas: Opción (aerolínea y ruta) | Ida (horario) | Vuelta (horario) | Escalas y duración | Equipaje incluido | Precio total (€) para todo el grupo | Dónde se compra más barato | Enlace. Marca los chollos.`;
     },
-    coche(v, dest) {
-      const a = v.alquilerIda || v.ida, b = v.alquilerVuelta || v.vuelta;
-      return `Busca coche de alquiler con recogida en ${v.alquilerLugar === 'origen' ? (v.origen || 'el origen') : (v.transporte === 'avion' && v.iataDestino ? 'el aeropuerto ' + v.iataDestino : dest)}, del ${fe(a)} al ${fe(b)}${v.vehiculoTipo ? ', tipo ' + v.vehiculoTipo : ''}, para ${Calc.txtGrupo(v)} con equipaje.
-Compara Kayak, DiscoverCars, Rentalcars y agencias locales. Columnas: Agencia | Modelo/categoría | Precio total con tasas y seguro | Fianza | Kilometraje | Política de combustible | Cancelación | Enlace. Avísame de recargos (conductor joven, otro punto de devolución, frontera).`;
+    coche(v) {
+      const a = v.alquilerIda || v.ida, b = v.alquilerVuelta || v.vuelta, [, d] = iatas(v);
+      return `Busca coche de alquiler con recogida en ${v.alquilerLugar === 'origen' ? (v.origen || 'el origen') : (v.transporte === 'avion' && d ? 'el aeropuerto ' + aeroTxt(d, destAct(v)) : destAct(v))}, del ${fe(a)} al ${fe(b)}${v.vehiculoTipo ? ', tipo ' + v.vehiculoTipo : ''}, para ${Calc.txtGrupo(v)} con equipaje.
+Compara Kayak, DiscoverCars, Rentalcars y agencias locales. Columnas: Opción (agencia y modelo) | Fianza | Kilometraje | Combustible | Cancelación | Precio total (€) con tasas y seguro | Enlace. Avísame de recargos.`;
     },
-    traslados(v, dest) {
-      const al = Calc.elegido ? (Calc.unicos((v.items || []).filter(i => i.cat === 'alojamiento' && ['elegida', 'reservada'].includes(i.estado)))[0] || {}) : {};
-      return `Explícame cómo llegar de ${v.origen || 'mi casa'} al ${v.transporte === 'avion' ? 'aeropuerto ' + (v.iataOrigen || '') : 'la estación'} de salida, y del ${v.transporte === 'avion' ? 'aeropuerto ' + (v.iataDestino || '') : 'la estación'} de llegada hasta ${al.concepto ? al.concepto + (al.direccion ? ' (' + al.direccion + ')' : '') : dest}.
-Para cada tramo compara taxi/VTC, tren o metro, autobús y shuttle: tiempo, precio para ${Calc.txtGrupo(v)}, frecuencia/horarios a la hora de mi llegada y enlace para comprar. Recomiéndame una opción por tramo.`;
+    traslados(v) {
+      const al = Calc.unicos((v.items || []).filter(i => i.cat === 'alojamiento' && ['elegida', 'reservada'].includes(i.estado)))[0] || {}, [o, d] = iatas(v);
+      return `Cómo llegar del aeropuerto/estación de salida (${aeroTxt(o, v.origen)}) y del de llegada (${aeroTxt(d, destAct(v))}) a ${al.concepto ? al.concepto : destAct(v)}. Compara taxi/VTC, tren/metro, autobús y shuttle para ${Calc.txtGrupo(v)}. Columnas: Opción | Tramo | Tiempo | Horarios o frecuencia | Precio total (€) para el grupo | Enlace.`;
     },
-    actividades(v, dest) {
-      const t = window.Temas && Temas.tema ? Temas.tema(v) : null; const ya = (v.items || []).filter(i => i.cat === 'actividad').map(i => i.concepto).slice(0, 10);
-      return `Propón actividades y entradas en ${dest} para ${fe(v.ida)} → ${fe(v.vuelta)}, para ${Calc.txtGrupo(v)}${t ? ', con temática ' + t.nombre : ''}. ${ya.length ? 'Ya tengo apuntado: ' + ya.join('; ') + ' (no lo repitas).' : ''}
-Incluye atracciones, visitas guiadas, espectáculos, planes en familia y alternativas para días de lluvia. Mira si hay entradas combinadas, tarjetas turísticas o días gratis.
-Columnas: Actividad | Qué es | Duración | Precio por persona y total para mi grupo | Horario/días (comprueba que abre en mis fechas) | Reserva recomendada | Enlace oficial de compra.`;
+    actividades(v) {
+      const t = window.Temas && Temas.tema ? Temas.tema(v) : null, ya = (v.items || []).filter(i => i.cat === 'actividad').map(i => i.concepto).slice(0, 10);
+      return `Propón actividades y entradas en ${(v.destinos || []).filter(Boolean).join(' y ')} para ${fe(v.ida)} → ${fe(v.vuelta)}, para ${Calc.txtGrupo(v)}${t ? ', temática ' + t.nombre : ''}. ${ya.length ? 'Ya tengo: ' + ya.join('; ') + '.' : ''} Incluye atracciones, visitas guiadas, espectáculos, planes en familia y alternativas de lluvia; mira entradas combinadas y tarjetas turísticas. Columnas: Opción | Qué es | Duración | Horario (comprueba que abre en mis fechas) | Precio total (€) para mi grupo | Enlace oficial de compra.`;
     },
-    naturaleza(v, dest) {
+    naturaleza(v) {
       const p = window.FormsExtra && FormsExtra.prefN ? FormsExtra.prefN(v) : {};
-      return `Propón rutas y rincones naturales cerca de ${dest}${p.maxKm ? ', de hasta ' + p.maxKm + ' km andando' : ''}, dificultad ${({ familiar: 'fácil para familia con niños', moderada: 'moderada', forma: 'exigente' })[p.dificultad] || 'familiar'}${p.tipos && p.tipos.length ? ', interesándome: ' + p.tipos.join(', ') : ''}. Radio máximo: ${p.radio || 25} km desde ${dest}.
-Mira Wikiloc, AllTrails, webs de turismo y blogs, y vídeos de YouTube con la ruta. Columnas: Ruta/lugar | Distancia | Desnivel | Duración | Dificultad | Km en coche desde el alojamiento | Aparcamiento | Apta para niños (edades) | Mejor época | Enlace (y vídeo si lo hay).`;
+      return `Rutas y rincones naturales cerca de ${(v.destinos || []).filter(Boolean).join(' y ')}${p.maxKm ? ', de hasta ' + p.maxKm + ' km andando' : ''}, dificultad ${({ familiar: 'fácil para familia con niños', moderada: 'moderada', forma: 'exigente' })[p.dificultad] || 'familiar'}${p.tipos && p.tipos.length ? ', me interesan: ' + p.tipos.join(', ') : ''}, radio ${p.radio || 25} km. Mira Wikiloc, AllTrails, turismo y YouTube. Columnas: Opción | Distancia | Desnivel | Duración | Dificultad | Km en coche desde el alojamiento | Aparcamiento | Apta para niños | Precio total (€) (0 si es gratis) | Enlace (y vídeo si hay).`;
     },
-    comida(v, dest) {
-      const p = window.FormsExtra && FormsExtra.prefC ? FormsExtra.prefC(v) : {};
-      const dd = (p.dietas || []).join(', ');
-      return `Recomiéndame sitios para comer en ${dest}: ${(p.tipos || []).includes('bar') ? 'restaurantes y bares' : 'restaurantes'}${p.precio && p.precio !== 'indiferente' ? ', precio ' + p.precio : ''}${dd ? ', con opciones ' + dd : ''}${p.ninos ? ', buenos para niños (menú infantil)' : ''}, a menos de ${p.radio || 2} km del ${p.desde === 'alojamiento' ? 'alojamiento' : 'centro'}.
-Para mi grupo calcula un gasto medio por persona. Columnas: Local | Tipo de cocina | Precio medio por persona | Teléfono | Web o carta | Distancia | Horario/días que cierra | ¿Hace falta reservar? | Enlace. Dame 3 opciones de desayuno, 6 de comida y 6 de cena.`;
+    comida(v) {
+      const p = window.FormsExtra && FormsExtra.prefC ? FormsExtra.prefC(v) : {}, dd = (p.dietas || []).join(', ');
+      return `Sitios para comer en ${(v.destinos || []).filter(Boolean).join(' y ')}: ${(p.tipos || []).includes('bar') ? 'restaurantes y bares' : 'restaurantes'}${p.precio && p.precio !== 'indiferente' ? ', precio ' + p.precio : ''}${dd ? ', con opciones ' + dd : ''}${p.ninos ? ', buenos para niños' : ''}, a menos de ${p.radio || 2} km del ${p.desde === 'alojamiento' ? 'alojamiento' : 'centro'}. Dame 3 de desayuno, 5 de comida y 5 de cena. Columnas: Opción | Tipo de cocina | Teléfono | Web o carta | Distancia | Horario y día de cierre | ¿Reservar? | Precio medio por persona (€) | Enlace.`;
     },
-    ideas(v, dest) {
+    ideas(v) {
       const t = window.Temas && Temas.tema ? Temas.tema(v) : null;
-      return `Investiga ideas para un viaje temático${t ? ' de «' + t.nombre + '»' : ''} en ${dest}, en mis fechas (${fe(v.ida)} → ${fe(v.vuelta)}). Busca eventos puntuales de esas fechas, rutas y visitas guiadas, lugares imprescindibles, locales temáticos, y lo que cuentan viajeros en foros, redes y YouTube.
-Columnas: Idea | Qué es | Fecha o disponibilidad | Precio (por persona) | Dónde comprar entradas | Enlace. Ordena por lo más original y accesible.`;
+      return `Ideas para un viaje temático${t ? ' de «' + t.nombre + '»' : ''} en ${(v.destinos || []).filter(Boolean).join(' y ')}, en mis fechas: eventos puntuales, rutas y visitas guiadas, lugares imprescindibles, locales temáticos y lo que cuentan viajeros en foros, redes y YouTube. Columnas: Opción | Qué es | Fecha o disponibilidad | Precio por persona (€) | Enlace de entradas.`;
     },
-    cupones(v, dest) {
+    cupones(v) {
       const dests = (v.destinos || []).filter(Boolean), cods = (window.Conocidos && Conocidos.codigos()) || [], alo = (window.Conocidos && Conocidos.alojamientos(v)) || [];
       const elegidos = Calc.unicos((v.items || []).filter(i => ['alojamiento', 'actividad', 'comida', 'coche', 'vuelo', 'tren'].includes(i.cat) && i.estado !== 'opcion'));
-      return `PARTE 1 · CUPONES Y DESCUENTOS en ${dests.join(' / ') || dest}
-Busca cupones, códigos de descuento y promociones REALES y VIGENTES (webs de cupones como Chollometro, foros como Reddit/Forocoches/Los Viajeros/Tripadvisor, blogs, webs oficiales de turismo y publicaciones públicas de TikTok/Instagram/YouTube de creadores) para: alojamiento (Booking, Quehoteles.com, Airbnb, Trivago, web oficial), actividades y entradas, restaurantes, coche de alquiler, trenes y vuelos, y tarjetas turísticas o bonos del destino.
-${elegidos.length ? 'Mira primero esto que ya tengo elegido: ' + elegidos.map(i => i.concepto + (i.proveedor ? ' (en ' + i.proveedor + ')' : '')).slice(0, 10).join('; ') + '.' : ''}
-Pistas que ya conozco (no verificadas): ${cods.map(c => `${c.codigo} en ${c.sitio}: ${c.descuento} (${c.creador}, ${c.visto})`).join('; ') || 'ninguna'}${alo.length ? '; ' + alo.map(a => a.nombre + ' ≈' + a.precioNoche + ' €/noche').join('; ') : ''}. Verifícalas si puedes.
-Descarta lo caducado o de hace más de 12 meses. Tabla: Categoría | Para qué | Código o promoción | Descuento | Condiciones | Caduca | Fuente (enlace) | Fiabilidad. Pon cada código entre comillas invertidas: \`CODIGO\`.
-
-PARTE 2 · CHOLLOS Y OFERTAS DE VIAJE
-Busca (Viajeros Piratas, Chollometro viajes, Secret Flying, Skyscanner «a cualquier sitio», Kayak Explore, ofertas flash de aerolíneas y paquetes) chollos recientes y errores de tarifa ${v.origen ? 'desde ' + v.origen : 'desde mi zona'} que me sirvan para ${dests.join(' / ') || 'este viaje'} o para las mismas fechas a otros destinos parecidos. Dime si alguno mejora mi plan actual. Tabla: Chollo | Fechas | Precio | Cuánto ahorro frente a lo normal | Caduca | Enlace.
-
-Termina con «Lo mejor para mi viaje»: los 5 más útiles ordenados por ahorro estimado en euros con mis fechas y mi grupo.`;
+      return `CUPONES: busca códigos de descuento y promociones REALES y VIGENTES (webs de cupones, foros, blogs, turismo oficial y publicaciones públicas de creadores) para alojamiento, actividades, restaurantes, coche, trenes/vuelos y tarjetas turísticas en ${dests.join(' / ') || 'mi destino'}. ${elegidos.length ? 'Mira primero lo ya elegido: ' + elegidos.map(i => i.concepto).slice(0, 10).join('; ') + '.' : ''}
+Pistas que ya conozco (verifícalas): ${cods.map(c => `${c.codigo} en ${c.sitio} (${c.descuento}, ${c.creador})`).join('; ') || 'ninguna'}${alo.length ? '; ' + alo.map(a => a.nombre + ' ≈' + a.precioNoche + ' €/noche').join('; ') : ''}. Descarta lo caducado o de hace más de 12 meses. Columnas: Opción (categoría y para qué) | Código o promoción (el código entre comillas invertidas \`CODIGO\`) | Descuento | Condiciones | Caduca | Fiabilidad | Enlace.
+CHOLLOS: busca (Viajeros Piratas, Chollometro viajes, Secret Flying, Skyscanner «a cualquier sitio», ofertas flash) chollos y errores de tarifa ${v.origen ? 'desde ' + v.origen : ''} que mejoren mi plan o sirvan para las mismas fechas a destinos parecidos. Columnas: Opción | Fechas | Precio (€) | Ahorro frente a lo normal | Caduca | Enlace.`;
     }
   };
 
-  function peticion(tipo, v) {
-    v = v || viaje(); const dest = (destActual && destActual(v)) || (v.destinos || []).find(Boolean) || '';
-    const vp = Calc.vParada ? Calc.vParada(v, S.destSel || 0) : v;
-    return `Necesito tu ayuda para este viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}).
+  function peticion(v) {
+    v = v || viaje(); const sel = seleccion(v);
+    return `Necesito tu ayuda para organizar este viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}). Es una sola petición con varias secciones; contéstalas todas.
 
-${resumenViaje(v, dest, vp)}
+${resumenViaje(v)}
 
-## Qué necesito
-${ENCARGOS[tipo](v, dest, vp)}
+## LO QUE NECESITO
+${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\n\n')}
 
-## Cómo quiero la respuesta
-${FORMATO}`;
+## FORMATO OBLIGATORIO DE LA RESPUESTA
+- Para cada sección usa EXACTAMENTE un encabezado «## SECCIÓN N: NOMBRE» (el mismo número y nombre que te he dado) y debajo UNA tabla Markdown por bloque (nunca listas).
+- La primera columna se llama «Opción» y lleva el nombre concreto. Incluye una columna «Precio total (€)» con solo el número y el símbolo € (total del grupo y de mis fechas; en restaurantes, el precio medio por persona) y una columna «Enlace» con la URL directa y completa.
+- Máximo 6 filas por tabla, ordenadas de mejor a peor relación calidad-precio. No inventes datos: si no has podido comprobar algo, escribe «no comprobado».
+- Termina con «## RECOMENDACIÓN»: la combinación más barata y la de mejor calidad-precio, con el coste total estimado.`;
   }
 
-  // Petición general para cuando aún no hay viaje (sustituye a la antigua pestaña de chollos)
   function peticionChollos() {
     const a = aj ? aj() : {};
-    return `Necesito ideas de destino y chollos de viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}).
-Salgo desde ${a.origenHabitual || 'España'}. Busca en Viajeros Piratas, Chollometro (viajes), Secret Flying, Skyscanner «a cualquier sitio» y ofertas flash de aerolíneas y agencias: chollos, errores de tarifa y escapadas baratas de los próximos 3 meses (y fines de semana largos o puentes).
-Tabla: Destino | Fechas | Precio por persona (vuelo/paquete) | Cuánto ahorro frente a lo normal | Caduca | Enlace | Por qué merece la pena. Dame también 3 ideas de viajes temáticos (terror, misterio, naturaleza…) con buen precio. Termina con tu top 5 para una familia de 4.`;
+    return `Necesito ideas de destino y chollos de viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}). Salgo desde ${a.origenHabitual || 'España'}. Busca en Viajeros Piratas, Chollometro (viajes), Secret Flying, Skyscanner «a cualquier sitio» y ofertas flash: chollos, errores de tarifa y escapadas baratas de los próximos 3 meses (y fines de semana largos o puentes). Tabla: Destino | Fechas | Precio por persona | Ahorro frente a lo normal | Caduca | Enlace | Por qué merece la pena. Añade 3 ideas de viajes temáticos con buen precio y termina con tu top 5 para una familia de 4.`;
   }
 
-  // Muestra la respuesta de Claude: tablas, negritas, enlaces y códigos entre comillas invertidas con botón de copiar
-  function md(t) {
-    const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code> <button class="btn sec peq" data-act="ccCodigo" data-cod="${c}">📋</button>`)
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (m, tx, u) => `<a href="#" data-act="abrir" data-url="${u}" data-titulo="Enlace">${tx}</a>`).replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, a, u) => `${a}<a href="#" data-act="abrir" data-url="${u}" data-titulo="Enlace">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}…</a>`);
-    const L = String(t || '').split(/\r?\n/), out = []; let i = 0;
+  // ---------- Lectura de la respuesta de Claude
+  const TIPO_DE = [[/recomend/i, 'reco'], [/aloj/i, 'alojamiento'], [/vuelo/i, 'vuelos'], [/traslad/i, 'traslados'], [/coche|alquiler/i, 'coche'], [/actividad|entrada/i, 'actividades'], [/ruta|natur/i, 'naturaleza'], [/restaur|comida|bar/i, 'comida'], [/ideas|tem[aá]tic/i, 'ideas'], [/cup[oó]n|chollo|descuent/i, 'cupones']];
+  const tipoDe = t => { for (const [re, k] of TIPO_DE) if (re.test(t)) return k; return null; };
+  function parse(texto) {
+    const L = String(texto || '').split(/\r?\n/), bloques = []; let tipo = null, titulo = '', sub = '', buf = [], i = 0;
+    const flush = () => { if (buf.join('').trim()) bloques.push({ kind: 'texto', tipo, titulo, sub, md: buf.join('\n') }); buf = []; };
+    const fila = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
     while (i < L.length) {
       const l = L[i];
+      const h2 = /^\s*##\s+(.*)/.exec(l), h3 = /^\s*###\s+(.*)/.exec(l);
+      if (h3 && !/^\s*####/.test(l)) { flush(); sub = h3[1].trim(); i++; continue; }
+      if (h2) { flush(); titulo = h2[1].replace(/\*+/g, '').trim(); tipo = tipoDe(titulo) || tipo; sub = ''; bloques.push({ kind: 'titulo', tipo, titulo }); i++; continue; }
       if (/^\s*\|/.test(l) && i + 1 < L.length && /^\s*\|[\s:|-]+\|?\s*$/.test(L[i + 1])) {
-        const fila = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()); const cab = fila(l); i += 2; const rows = [];
-        while (i < L.length && /^\s*\|/.test(L[i])) rows.push(fila(L[i++]));
-        out.push(`<div style="overflow:auto"><table class="tabla"><thead><tr>${cab.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td style="vertical-align:top">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue;
+        flush(); const cab = fila(l); i += 2; const filas = [];
+        while (i < L.length && /^\s*\|/.test(L[i])) filas.push(fila(L[i++]));
+        bloques.push({ kind: 'tabla', tipo, titulo, sub, cab, filas }); continue;
       }
-      const h = l.match(/^#{1,4}\s+(.*)/);
-      out.push(h ? `<h3 style="margin:14px 0 4px">${inline(h[1])}</h3>` : /^\s*[-*]\s+/.test(l) ? `<div style="margin:3px 0 3px 12px">• ${inline(l.replace(/^\s*[-*]\s+/, ''))}</div>` : l.trim() ? `<p style="margin:6px 0;line-height:1.5">${inline(l)}</p>` : ''); i++;
+      buf.push(l); i++;
     }
-    return out.join('');
+    flush(); return bloques;
   }
 
-  const clave = (tipo, v) => (['alojamiento', 'actividades', 'naturaleza', 'comida', 'ideas'].includes(tipo) ? tipo + '|' + ((destActual && destActual(v)) || '') : tipo);
-
-  function panel(tipo, opts) {
-    const v = viaje(); if (!v) return ''; opts = opts || {};
-    const R = (v.claude || {})[clave(tipo, v)] || (tipo === 'cupones' ? v.cuponesClaude : null);
-    const dest = (destActual && destActual(v)) || '';
-    return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">📋 Pedírselo a Claude: ${TITULOS[tipo]}${dest && tipo !== 'cupones' && tipo !== 'vuelos' && tipo !== 'coche' ? ' en ' + esc(dest) : ''}</h3>
-      <div class="sub">Sin claves ni consultas de pago: la app prepara una petición completa con tus datos; pégala en Claude (que navega y comprueba) y pega aquí su respuesta para guardarla en el viaje.</div>
-      <div class="acciones" style="margin-top:10px;flex-wrap:wrap"><button class="btn" data-act="ccCopiar" data-tipo="${tipo}" data-abrir="1">📋 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" data-tipo="${tipo}">Solo copiar</button><button class="btn sec" data-act="ccVer" data-tipo="${tipo}">👁 Ver el texto</button></div>
-      <details style="margin-top:12px" ${R ? '' : 'open'}><summary style="cursor:pointer"><b>Respuesta de Claude</b>${R ? ' · guardada el ' + new Date(R.fecha).toLocaleString('es-ES') : ''}</summary>
-        <textarea id="ccResp-${tipo}" rows="5" style="width:100%;margin-top:8px" placeholder="Pega aquí la respuesta de Claude…"></textarea>
-        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="ccGuardar" data-tipo="${tipo}">💾 Guardar en mi viaje</button>${R ? `<button class="btn sec" data-act="ccBorrar" data-tipo="${tipo}">Quitar la guardada</button>` : ''}</div></details>
-      ${R ? `<div style="margin-top:12px">${md(R.texto)}<div class="sub" style="font-size:12px;margin-top:8px">Comprueba precios y fechas al reservar: es información de internet en el momento de preguntar.</div></div>` : ''}</div>`;
+  // ---------- Markdown ligero
+  function inline(x) {
+    return esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code> <button class="btn sec peq" data-act="ccCodigo" data-cod="${c}">📋</button>`)
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (m, tx, u) => `<a href="#" data-act="abrir" data-url="${u}" data-titulo="Enlace">${tx}</a>`).replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, a, u) => `${a}<a href="#" data-act="abrir" data-url="${u}" data-titulo="Enlace">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 36)}…</a>`);
   }
+  const mdTexto = t => String(t || '').split(/\r?\n/).map(l => (/^\s*[-*]\s+/.test(l) ? `<div style="margin:3px 0 3px 12px">• ${inline(l.replace(/^\s*[-*]\s+/, ''))}</div>` : l.trim() ? `<p style="margin:6px 0;line-height:1.5">${inline(l)}</p>` : '')).join('');
 
-  ACT.ccCopiar = async el => {
-    await bridge.copy(peticion(el.dataset.tipo));
-    if (el.dataset.abrir) { bridge.openExternal('https://claude.ai/new'); toast('📋 Copiado. En Claude pulsa Ctrl+V y envía.', 6000); } else toast('📋 Copiado para Claude. Pégalo en una conversación nueva.', 5000);
+  // ---------- De una fila de la tabla a una opción del presupuesto
+  const URL_RE = /https?:\/\/[^\s)|>\]]+/;
+  const parseEur = s => {
+    const out = []; const re = /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*€|€\s*(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/g; let m;
+    while ((m = re.exec(String(s)))) { let n = m[1] || m[2]; n = /,\d{1,2}$/.test(n) ? n.replace(/[.\s]/g, '').replace(',', '.') : n.replace(/\s/g, '').replace(/\.(?=\d{3}\b)/g, ''); n = parseFloat(n); if (n > 0) out.push(n); }
+    if (!out.length) { const m2 = /^\s*(\d+(?:[.,]\d{1,2})?)\s*$/.exec(String(s)); if (m2) out.push(parseFloat(m2[1].replace(',', '.'))); }
+    return out.length ? Math.min(...out) : 0;
   };
-  ACT.ccVer = el => {
-    const t = peticion(el.dataset.tipo); const m = modal(`<h2>Texto para Claude</h2><textarea readonly rows="22" style="width:100%;font-size:12px">${esc(t)}</textarea><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">📋 Copiar</button></div>`);
+  function itemDeFila(sec, b, fila, v) {
+    const cab = b.cab.map(norm), cel = i => (fila[i] || '').replace(/\*\*/g, '').trim();
+    const idx = re => cab.findIndex(c => re.test(c));
+    const iPrecio = idx(/total/) >= 0 && /precio|€|coste|importe/.test(cab[idx(/total/)]) ? idx(/total/) : (idx(/precio|coste|importe/) >= 0 ? idx(/precio|coste|importe/) : -1);
+    const iEnl = idx(/enlace|link|url|web oficial|compra/);
+    const filaTxt = fila.join(' | '); const m = URL_RE.exec(iEnl >= 0 ? cel(iEnl) : '') || /\]\((https?:[^)\s]+)\)/.exec(filaTxt) || URL_RE.exec(filaTxt);
+    const url = m ? (m[1] || m[0]).replace(/[.,;]+$/, '') : '';
+    const precio = iPrecio >= 0 ? parseEur(cel(iPrecio)) : 0;
+    let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { /* sin enlace */ }
+    const modo = iPrecio >= 0 && /persona/.test(cab[iPrecio]) ? 'persona' : sec.modo;
+    const hoyF = new Date().toISOString().slice(0, 10);
+    const otras = b.cab.map((c, i) => (i === 0 || i === iPrecio || i === iEnl || !cel(i) ? '' : c + ': ' + cel(i))).filter(Boolean);
+    const it = { id: uid(), cat: sec.cat, estado: 'opcion', modo, concepto: cel(0).slice(0, 140) || 'Opción de Claude', proveedor: host, url, precio, precioPendiente: !precio, sinPrecio: !precio && sec.k === 'naturaleza',
+      notas: ['Según Claude (' + hoyF + ')', ...otras].join(' · ').slice(0, 900), origenClaude: true };
+    const tel = idx(/tel/); if (tel >= 0 && cel(tel)) it.telefono = cel(tel);
+    const dir = idx(/direcci/); if (dir >= 0 && cel(dir)) it.direccion = cel(dir);
+    const hor = idx(/horari|hora|ida \(/); if (hor >= 0 && cel(hor) && sec.cat !== 'alojamiento') it.hora = [cel(hor), idx(/vuelta/) >= 0 ? 'Vuelta ' + cel(idx(/vuelta/)) : ''].filter(Boolean).join(' · ').slice(0, 120);
+    if (sec.cat === 'vuelo') { it.fecha = v.ida || ''; if (v.vuelta) it.fechaFin = v.vuelta; }
+    if (sec.cat === 'coche') { it.fecha = v.alquilerIda || v.ida || ''; it.fechaFin = v.alquilerVuelta || v.vuelta || ''; }
+    if (sec.cat === 'alojamiento') {
+      const ps = Calc.paradas(v);
+      if (ps.length > 1) { const sn = norm(b.sub); const p = ps.find(x => sn && sn.includes(norm(String(x.destino).split(',')[0]))) || ps[S.destSel || 0] || ps[0]; Object.assign(it, { parada: p.i, paradaNombre: p.destino, nochesParada: p.noches, fecha: p.ida || '', fechaFin: p.vuelta || '' }); }
+      else { it.fecha = v.ida || ''; it.fechaFin = v.vuelta || ''; }
+    }
+    return it;
+  }
+
+  // ---------- Pantalla
+  const R = v => (v.claude && v.claude.todo) || null;
+  function tabla(b, bi, v, sec) {
+    const add = ((R(v) || {}).anadidos) || {};
+    const conAcc = sec && sec.cat;
+    const cab = `<tr>${b.cab.map(c => `<th>${inline(c)}</th>`).join('')}${conAcc ? '<th>Elegir</th>' : ''}</tr>`;
+    const filas = b.filas.map((f, ri) => {
+      const key = bi + '|' + ri, it = add[key] && (v.items || []).find(x => x.id === add[key]);
+      const url = (URL_RE.exec(f.join(' ')) || [])[0];
+      const acc = conAcc ? `<td style="white-space:nowrap">${it ? `<span class="etiqueta ${it.estado === 'elegida' ? 'verde' : ''}">✓ ${it.estado === 'elegida' ? 'Elegido' : 'Añadido'}</span> ${it.estado !== 'elegida' ? `<button class="btn peq" data-act="ccElegir" data-b="${bi}" data-r="${ri}" data-e="elegida">⭐ Elegir</button>` : ''} <button class="btn sec peq" data-act="ccQuitar" data-b="${bi}" data-r="${ri}">✕</button>`
+        : `<button class="btn peq" data-act="ccElegir" data-b="${bi}" data-r="${ri}" data-e="elegida" title="Lo añade al presupuesto como elegido">⭐ Elegir</button> <button class="btn borde peq" data-act="ccElegir" data-b="${bi}" data-r="${ri}" data-e="opcion" title="Lo guarda como opción para comparar">➕ Opción</button>`}${url ? ` <button class="btn sec peq" data-act="abrir" data-url="${esc(url.replace(/[.,;]+$/, ''))}" data-titulo="${esc(f[0] || 'Enlace')}">🔗 Web</button>` : ''}</td>` : '';
+      return `<tr>${f.map(c => `<td style="vertical-align:top">${inline(c)}</td>`).join('')}${acc}</tr>`;
+    }).join('');
+    return `<div style="overflow:auto"><table class="tabla"><thead>${cab}</thead><tbody>${filas}</tbody></table></div>`;
+  }
+
+  function tab(v) {
+    const sel = seleccion(v), r = R(v), dest = (v.destinos || []).filter(Boolean).join(', ');
+    const casillas = SECC.filter(s => s.aplica(v)).map(s => `<label class="chip ${(v.claudeSel || {})[s.k] === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="${s.k}" ${(v.claudeSel || {})[s.k] === false ? '' : 'checked'}>${s.h.charAt(0) + s.h.slice(1).toLowerCase()}</label>`).join('');
+    let res = '';
+    if (r) {
+      const bl = parse(r.texto); let ult = '';
+      res = bl.map((b, bi) => {
+        const sec = SECC.find(s => s.k === b.tipo);
+        if (b.kind === 'titulo') { ult = b.titulo; return `<h3 style="margin:18px 0 4px">${inline(b.titulo)}</h3>`; }
+        if (b.kind === 'texto') return mdTexto(b.md);
+        return (b.sub ? `<div style="margin:10px 0 4px"><b>${inline(b.sub)}</b></div>` : '') + tabla(b, bi, v, sec);
+      }).join('');
+    }
+    return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🤖 Pedir todo a Claude en una sola petición</h3>
+      <div class="sub">La app junta lo que necesita tu viaje (${esc(dest || 'destino')}) en un solo texto. Se abre Claude de escritorio con la petición, tú envías, copias su respuesta y la pegas aquí: la app la convierte en opciones que puedes <b>elegir para el presupuesto</b>, con el enlace ya preparado para reservar.</div>
+      <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}</div>
+      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ccCopiar" data-abrir="1" ${sel.length ? '' : 'disabled'}>🤖 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" ${sel.length ? '' : 'disabled'}>Solo copiar</button><button class="btn sec" data-act="ccVer">👁 Ver el texto</button></div>
+      <div class="sub" style="font-size:12px;margin-top:6px">Si la petición cabe, se abre ya escrita; si es muy larga queda copiada y solo pulsas Ctrl+V en Claude. ¿Sin Claude? Usa las pestañas Alojamiento, Vuelos, Actividades… que buscan por tu cuenta con enlaces ya preparados.</div>
+      <details style="margin-top:12px" ${r ? '' : 'open'}><summary style="cursor:pointer"><b>Respuesta de Claude</b>${r ? ' · guardada el ' + new Date(r.fecha).toLocaleString('es-ES') : ''}</summary>
+        <textarea id="ccResp" rows="5" style="width:100%;margin-top:8px" placeholder="Pega aquí la respuesta completa de Claude…"></textarea>
+        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="ccGuardar">💾 Guardar y analizar</button>${r ? '<button class="btn sec" data-act="ccBorrar">Quitar la respuesta guardada</button>' : ''}</div></details></div>
+      ${r ? `<div class="panel">${res}<div class="sub" style="font-size:12px;margin-top:10px">⭐ Elegir lo suma al presupuesto (y a «Por reservar»); ➕ Opción lo guarda para comparar. Es información de internet del momento de preguntar: confirma precios y fechas al reservar.</div></div>` : ''}`;
+  }
+
+  // Para otras pestañas (p. ej. Cupones): muestra solo las tablas guardadas de un tipo
+  function seccionGuardada(tipo) {
+    const v = viaje(), r = R(v); if (!r) return `<div class="panel"><div class="sub">Aún no has pedido nada a Claude. <a href="#" data-act="ccIr">Ir a «🤖 Pedir a Claude»</a> (incluye cupones y chollos).</div></div>`;
+    const bl = parse(r.texto); let out = '';
+    bl.forEach((b, bi) => { if (b.tipo !== tipo) return; if (b.kind === 'titulo') out += `<h3 style="margin:10px 0 4px">${inline(b.titulo)}</h3>`; else if (b.kind === 'texto') out += mdTexto(b.md); else out += tabla(b, bi, v, null); });
+    return `<div class="panel"><h3 style="margin-top:0">🎟️ Respuesta de Claude</h3>${out || '<div class="sub">La respuesta guardada no tiene esta sección.</div>'}<div class="acciones" style="margin-top:10px"><button class="btn sec peq" data-act="ccIr">Ir a «🤖 Pedir a Claude»</button></div></div>`;
+  }
+
+  // ---------- Acciones
+  ACT.ccIr = () => { S.tab = 'claude'; render(); };
+  ACT.ccSel = async el => { const v = viaje(); v.claudeSel = v.claudeSel || {}; v.claudeSel[el.dataset.k] = !!el.checked; await guardar(); render(); };
+  ACT.ccCopiar = async el => {
+    const t = peticion(viaje());
+    if (!el.dataset.abrir) { await bridge.copy(t); return toast('📋 Copiado. Pégalo en Claude con Ctrl+V.', 5000); }
+    try { const r = await bridge.abrirClaude(t); toast(r.app ? (r.rellena ? '🤖 Claude de escritorio abierto con la petición escrita: solo pulsa Enviar.' : '🤖 Claude de escritorio abierto. La petición está copiada: pulsa Ctrl+V y envía.') : '🌐 No encuentro Claude de escritorio: se abrió la web. Petición copiada: pulsa Ctrl+V.', 8000); }
+    catch (e) { await bridge.copy(t); toast('📋 Copiado. Abre Claude y pulsa Ctrl+V.', 6000); }
+  };
+  ACT.ccVer = () => {
+    const t = peticion(viaje()); const m = modal(`<h2>Texto para Claude</h2><textarea readonly rows="22" style="width:100%;font-size:12px">${esc(t)}</textarea><div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cerrar</button><button class="btn" data-r="1">📋 Copiar</button></div>`);
     m.querySelector('[data-r="0"]').onclick = () => m.remove(); m.querySelector('[data-r="1"]').onclick = async () => { await bridge.copy(t); toast('📋 Copiado'); };
   };
-  ACT.ccGuardar = async el => {
-    const v = viaje(), tipo = el.dataset.tipo, t = ($('#ccResp-' + tipo) || {}).value || '';
-    if (t.trim().length < 20) return toast('⚠️ Pega primero la respuesta de Claude.');
-    v.claude = v.claude || {}; v.claude[clave(tipo, v)] = { texto: t, fecha: new Date().toISOString() }; await guardar(); render(); toast('💾 Respuesta guardada en el viaje');
+  ACT.ccGuardar = async () => {
+    const v = viaje(), t = ($('#ccResp') || {}).value || '';
+    if (t.trim().length < 30) return toast('⚠️ Pega primero la respuesta completa de Claude.');
+    v.claude = v.claude || {}; v.claude.todo = { texto: t, fecha: new Date().toISOString(), anadidos: {} }; await guardar(); render();
+    const n = parse(t).filter(b => b.kind === 'tabla').length; toast(n ? '✅ Respuesta guardada: ' + n + ' tabla(s) lista(s) para elegir' : '⚠️ Guardada, pero no veo tablas: pídele a Claude que use el formato de tablas.', 6000);
   };
-  ACT.ccBorrar = async el => { if (!(await confirmar('¿Quitar la respuesta de Claude guardada?'))) return; const v = viaje(); if (v.claude) delete v.claude[clave(el.dataset.tipo, v)]; if (el.dataset.tipo === 'cupones') delete v.cuponesClaude; await guardar(); render(); };
+  ACT.ccBorrar = async () => { if (!(await confirmar('¿Quitar la respuesta de Claude guardada? Lo que ya añadiste al presupuesto se queda.'))) return; delete viaje().claude.todo; await guardar(); render(); };
   ACT.ccCodigo = async el => { await bridge.copy(el.dataset.cod); toast('📋 Código copiado: ' + el.dataset.cod); };
-  ACT.chollosClaude = async () => { await bridge.copy(peticionChollos()); bridge.openExternal('https://claude.ai/new'); toast('📋 Copiado. En Claude pulsa Ctrl+V y envía.', 6000); };
+  ACT.chollosClaude = async () => { try { await bridge.abrirClaude(peticionChollos()); toast('🤖 Claude abierto con la petición (si no se rellena sola, pulsa Ctrl+V).', 7000); } catch (e) { await bridge.copy(peticionChollos()); toast('📋 Copiado. Abre Claude y pulsa Ctrl+V.'); } };
+  ACT.ccElegir = async el => {
+    const v = viaje(), r = R(v); if (!r) return;
+    const b = parse(r.texto)[+el.dataset.b], sec = b && SECC.find(s => s.k === b.tipo), f = b && b.filas[+el.dataset.r]; if (!sec || !f) return;
+    const key = el.dataset.b + '|' + el.dataset.r; v.items = v.items || [];
+    let it = r.anadidos[key] && v.items.find(x => x.id === r.anadidos[key]);
+    if (!it) { it = itemDeFila(sec, b, f, v); v.items.push(it); r.anadidos[key] = it.id; }
+    it.estado = el.dataset.e;
+    if (it.estado === 'elegida' && it.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x !== it && x.estado === 'elegida' && (x.parada == null || x.parada === it.parada)).forEach(x => { x.estado = 'opcion'; });
+    await guardar(); render();
+    toast(it.estado === 'elegida' ? (it.precio ? '⭐ Elegido y sumado al presupuesto (' + Calc.eur(it.precio) + ')' : '⭐ Elegido. No vi el precio: ponlo en «Resumen» o editando la opción.') : '➕ Guardado como opción', 5000);
+  };
+  ACT.ccQuitar = async el => {
+    const v = viaje(), r = R(v); if (!r) return; const key = el.dataset.b + '|' + el.dataset.r, id = r.anadidos[key];
+    v.items = (v.items || []).filter(x => x.id !== id); delete r.anadidos[key]; await guardar(); render();
+  };
 
-  return { panel, peticion, peticionChollos, md };
+  const pista = () => `<div class="info" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🤖 <span>¿Prefieres que Claude lo busque todo de una vez? Pídeselo en una sola petición.</span> <button class="btn sec peq" data-act="ccIr">Abrir «Pedir a Claude»</button></div>`;
+  return { tab, pista, peticion, peticionChollos, seccionGuardada, parse, itemDeFila, parseEur, SECC };
 })();
 window.ClaudeCopia = ClaudeCopia;
