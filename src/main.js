@@ -55,10 +55,41 @@ function urlOriginal(u) {
   } catch { /* url rara */ }
   return u;
 }
+// El antiguo proxy translate.google.com/translate dejaba la ventana en blanco (Google lo ha retirado). Ahora se inyecta en la propia página
+// el traductor web de Google (translate_a/element.js), que traduce sin salir de la página, y se sigue traduciendo al navegar.
+// Para cargar sus scripts se quita la cabecera Content-Security-Policy solo en las ventanas con la traducción activada.
+const traduciendo = new Set(); // ids de webContents con la traducción activada
+function aplicarTraduccion(win) {
+  if (win.isDestroyed()) return;
+  const wc = win.webContents;
+  wc.executeJavaScript(`(() => {
+    if (window.__bvTrad) return; window.__bvTrad = true;
+    const st = document.createElement('style'); st.textContent = 'body{top:0!important;position:static!important} .skiptranslate > iframe, .goog-te-banner-frame{display:none!important} #goog-gt-tt,.goog-tooltip{display:none!important} .goog-text-highlight{background:none!important;box-shadow:none!important}';
+    document.head.appendChild(st);
+    const d = document.createElement('div'); d.id = 'google_translate_element'; d.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden'; document.body.appendChild(d);
+    window.googleTranslateElementInit = () => {
+      new google.translate.TranslateElement({ pageLanguage: 'auto', includedLanguages: 'es', autoDisplay: false }, 'google_translate_element');
+      let n = 0; const t = setInterval(() => { const s = document.querySelector('select.goog-te-combo'); if (s) { s.value = 'es'; s.dispatchEvent(new Event('change')); clearInterval(t); } else if (++n > 60) clearInterval(t); }, 250);
+    };
+    const sc = document.createElement('script'); sc.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit'; sc.async = true; document.head.appendChild(sc);
+  })()`).catch(() => {});
+  setTimeout(() => { // si a los 8 s no hay traductor, avisar en lugar de dejar la página muda
+    if (win.isDestroyed() || !traduciendo.has(wc.id)) return;
+    wc.executeJavaScript(`(() => { if (window.google && window.google.translate && document.querySelector('select.goog-te-combo')) return; if (document.getElementById('bv-aviso-t')) return; const d = document.createElement('div'); d.id = 'bv-aviso-t';
+      d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;background:#2b2f32;color:#fff;font:14px/1.4 Segoe UI,Arial,sans-serif;padding:12px 40px 12px 16px;border-radius:10px;border-left:5px solid #F54E24;max-width:640px';
+      d.textContent = 'No he podido cargar el traductor de Google en esta página (puede que la web lo bloquee). Prueba «Abrir en mi navegador» y traduce allí.';
+      const x = document.createElement('span'); x.textContent = '✕'; x.style.cssText = 'position:absolute;right:12px;top:10px;cursor:pointer'; x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d); })()`).catch(() => {});
+  }, 8000);
+}
 function traducir(win) {
-  const actual = win.webContents.getURL();
-  if (/translate\.goog|translate\.google\./.test(actual)) { win.loadURL(urlOriginal(actual)); return; } // segunda vez: volver al original
-  win.loadURL('https://translate.google.com/translate?sl=auto&tl=es&hl=es&u=' + encodeURIComponent(actual));
+  const wc = win.webContents;
+  if (traduciendo.has(wc.id)) { // segunda vez: volver al original
+    traduciendo.delete(wc.id);
+    session.fromPartition('persist:reservas').cookies.get({ name: 'googtrans' }).then(cs => Promise.all(cs.map(c => session.fromPartition('persist:reservas').cookies.remove((c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + c.path, c.name)))).catch(() => {}).finally(() => { if (!win.isDestroyed()) wc.reloadIgnoringCache(); });
+    return;
+  }
+  traduciendo.add(wc.id);
+  wc.reloadIgnoringCache(); // se recarga sin la política de seguridad de la web; al terminar de cargar se inyecta el traductor
 }
 // Sesión del navegador interno con cabeceras de Chrome coherentes (causa de que no salieran sugerencias en Sixt y otros:
 // las cabeceras sec-ch-ua de Electron no incluyen "Google Chrome" y los antibots bloquean las peticiones de autocompletado)
@@ -81,6 +112,11 @@ function prepararSesionReservas() {
     cb({ requestHeaders: h });
   });
   // Permisos que piden los buscadores (ubicación para "cerca de mí", portapapeles, notificaciones no)
+  ses.webRequest.onHeadersReceived((d, cb) => {
+    const h = d.responseHeaders || {};
+    if (d.webContents && traduciendo.has(d.webContents.id)) for (const k of Object.keys(h)) if (/^content-security-policy(-report-only)?$/i.test(k)) delete h[k];
+    cb({ responseHeaders: h });
+  });
   ses.setPermissionRequestHandler((_wc, perm, cb) => cb(['geolocation', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock'].includes(perm)));
 }
 // Webs que bloquean navegadores integrados (dan error): se abren en el navegador del sistema
@@ -146,6 +182,7 @@ function openBrowser(url, title) {
   });
   prepararSesionReservas();
   win.webContents.setUserAgent(chromeUA());
+  const wcId = win.webContents.id;
   const menu = Menu.buildFromTemplate([
     { label: '◀ Atrás', click: () => win.webContents.navigationHistory.canGoBack() && win.webContents.navigationHistory.goBack() },
     { label: 'Adelante ▶', click: () => win.webContents.navigationHistory.canGoForward() && win.webContents.navigationHistory.goForward() },
@@ -172,7 +209,18 @@ function openBrowser(url, title) {
     if (p.selectionText) items.push({ label: 'Copiar', role: 'copy' });
     Menu.buildFromTemplate(items).popup({ window: win });
   });
-  win.webContents.setWindowOpenHandler(({ url: u }) => { if (esExterno(u)) shell.openExternal(u); else win.loadURL(u); return { action: 'deny' }; });
+  // Inicio de sesión con Google, Facebook, Apple…: se abre en una ventana emergente de verdad (con su opener). Antes se cargaba encima
+  // de la página y la ventana se quedaba en blanco («Sign In - Google Accounts») porque el login necesita volver a la página que lo abrió.
+  const AUTH = /(^|\.)(accounts\.google\.com|accounts\.youtube\.com|appleid\.apple\.com|(www\.|m\.)?facebook\.com|login\.live\.com|login\.microsoftonline\.com)$/i;
+  const esAuth = u => { try { return AUTH.test(new URL(u).hostname); } catch { return false; } };
+  win.webContents.setWindowOpenHandler(({ url: u }) => {
+    if (esExterno(u)) { shell.openExternal(u); return { action: 'deny' }; }
+    if (esAuth(u)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, parent: win, autoHideMenuBar: true, title: 'Iniciar sesión', icon: path.join(__dirname, '..', 'assets', 'icon.png') } };
+    win.loadURL(u); return { action: 'deny' };
+  });
+  win.webContents.on('did-create-window', child => { child.setMenu(null); child.webContents.setUserAgent(chromeUA()); });
+  win.webContents.on('did-finish-load', () => { if (traduciendo.has(win.webContents.id)) aplicarTraduccion(win); });
+  win.on('closed', () => traduciendo.delete(wcId));
   win.webContents.on('will-navigate', (e, u) => { if (esExterno(u)) { e.preventDefault(); shell.openExternal(u); } });
   win.webContents.on('will-redirect', (e, u) => { if (esExterno(u)) { e.preventDefault(); shell.openExternal(u); } });
   vigilarBooking(win, url);

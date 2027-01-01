@@ -23,7 +23,7 @@ function panelAutoGratis(tab) {
     const f = filtroAloj(); const ida = v.ida ? new Date(v.ida + 'T12:00').getDay() : -1;
     extra = `<div class="panel" style="background:var(--fondo);margin:12px 0 0"><div class="form" id="fAlojFil" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
       <div class="campo"><label class="titulo">💶 Precio máx. por noche (€)</label><input type="number" min="0" step="5" name="max" value="${f.max || ''}" placeholder="Sin límite"></div>
-      <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', calidad: 'Buena calidad/precio', valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Servicios ${(v.servicios || []).length ? '(' + (v.serviciosModo === 'obligatorio' ? 'obligatorios' : 'preferentes') + ')' : ''}</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
       <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
@@ -80,7 +80,7 @@ function aplicarFiltroAloj(lst) {
     && (f.otros || !tiposOk.size || tiposOk.has(tipoDe(i)) || i.porNombre)
     && (i.porNombre || (f.zona === 'localidad' ? enLocalidad(i, loc) : (i.dist == null || i.dist <= +f.zona))));
   const P = i => i.precio ?? 1e9;
-  const orden = { precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
+  const orden = { precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), calidad: (a, b) => ((b.rating || 0) / Math.sqrt(P(b) === 1e9 ? 150 : P(b))) - ((a.rating || 0) / Math.sqrt(P(a) === 1e9 ? 150 : P(a))), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
   // Servicios preferentes: primero los que cumplen más servicios, y dentro de cada grupo el orden elegido
   const pref = (viaje().servicios || []).length && viaje().serviciosModo !== 'obligatorio' && !f.todos;
   out = out.sort(pref ? (a, b) => (b.totalServ ? b.cumple / b.totalServ : 0) - (a.totalServ ? a.cumple / a.totalServ : 0) || orden(a, b) : orden);

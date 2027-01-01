@@ -158,7 +158,7 @@ function vEditar() {
     <div class="campo completo"><label class="titulo">Servicios del alojamiento</label><div class="chips">${Object.entries(Calc.SERV).map(([k, l]) => `<label class="chip"><input type="checkbox" name="servicios" value="${k}" ${v.servicios.includes(k) ? 'checked' : ''}>✔ ${l}</label>`).join('')}</div>
       <div style="margin-top:10px">${radios('serviciosModo', { preferente: '⭐ Preferentes: muestra primero los que los tienen', obligatorio: '🔒 Obligatorios: busca solo alojamientos con todos estos servicios' }, v.serviciosModo || 'preferente')}</div>
       <div class="ayuda">Con “Preferentes” verás todos los alojamientos, ordenados para que salgan antes los que cumplen más servicios. Con “Obligatorios” se descartan los que no tienen todos. Puedes cambiarlo también en la búsqueda.</div></div>
-    <div class="campo"><label class="titulo">Precio por noche</label>${radios('precioModo', { indiferente: 'Indiferente', rango: 'Mínimo / máximo' }, v.precioModo)}
+    <div class="campo"><label class="titulo">Precio por noche</label>${radios('precioModo', { indiferente: 'Indiferente', calidad: 'Buena calidad/precio', rango: 'Mínimo / máximo' }, v.precioModo)}
       ${v.precioModo === 'rango' ? `<div class="fila" style="margin-top:8px"><input type="number" name="precioMin" min="0" placeholder="Mín. €" value="${v.precioMin}"><input type="number" name="precioMax" min="0" placeholder="Máx. €" value="${v.precioMax}"></div>` : ''}</div>
     <div class="campo"><label class="titulo">Estancia mínima</label>${radios('estancia', { 1: '1 noche', varias: 'Más noches' }, String(v.estancia))}
       ${v.estancia === 'varias' ? `<input style="margin-top:8px" type="number" name="nochesMin" min="2" value="${v.nochesMin}">` : ''}</div>
@@ -250,7 +250,7 @@ ACT.guardarViaje = async () => {
 };
 
 // ------------------------------------------------------------------ Vista de viaje
-const TABS = [['claude', '🤖 Pedir a Claude'], ['material', '📁 Material'], ['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['cupones', '🎟️ Cupones y chollos'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
+const TABS = [['claude', '🤖 Pedir a Claude'], ['material', '📁 Material'], ['tematico', 'Viaje temático'], ['ruta', 'Ruta y gasolina'], ['alojamiento', 'Alojamiento'], ['trenes', 'Trenes'], ['vuelos', 'Vuelos'], ['traslados', 'Traslados'], ['coche', 'Alquiler coche'], ['actividades', 'Actividades'], ['naturaleza', 'Rutas y naturaleza'], ['comida', 'Restaurantes y bares'], ['seguro', '🛡️ Seguro de viaje'], ['cupones', '🎟️ Cupones y chollos'], ['reservas', '✅ Por reservar'], ['guia', '🧭 Guía y tiempo'], ['docs', '📎 Documentos'], ['equipaje', 'Equipaje'], ['resumen', '📋 Resumen'], ['informes', '📄 Informes']];
 // Pestañas según lo elegido en el cuestionario: transporte(s), viaje temático, rutas de naturaleza
 const tabsDe = v => TABS.filter(([k]) => !(k === 'vuelos' && !Calc.usa(v, 'avion')) && !(k === 'trenes' && !Calc.usa(v, 'tren', 'ave')) && !(k === 'traslados' && (Calc.enTramos(v) || !Calc.usa(v, 'avion', 'tren', 'ave'))) && !(k === 'coche' && !Calc.usa(v, 'alquiler', 'avion', 'tren', 'ave'))
   && !(k === 'tematico' && !(window.Temas && Temas.tema(v))) && !(k === 'naturaleza' && v.quiereRutas === false) && !(k === 'comida' && v.quiereComida === false));
@@ -258,7 +258,7 @@ function vViaje() {
   const v = viaje(); if (!v) return vInicio();
   if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
   const tabs = tabsDe(v).map(([k, l]) => [k, k === 'ruta' && Calc.usa(v, 'avion') && !Calc.usaCoche(v) ? '✈️ Distancia y vuelo' : l]).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
-  const cuerpo = ({ claude: v => ClaudeCopia.tab(v), material: v => Material.tab(v), resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
+  const cuerpo = ({ claude: v => ClaudeCopia.tab(v), material: v => Material.tab(v), resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, seguro: tSeguro, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
     <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
     <div class="acciones"><button class="btn" data-act="cambiosRapidos" title="Añadir días, paradas, cambiar vuelos o coche de alquiler sin rehacer nada">✏️ Cambios rápidos</button><button class="btn sec" data-act="editar">Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
@@ -563,7 +563,7 @@ document.addEventListener('toggle', e => {
 function tablaItems(v, items) {
   const min = Math.min(...items.map(i => Calc.itemTotal(i, v)));
   return `<table class="tabla" style="margin-top:12px"><thead><tr><th>Concepto</th><th>Proveedor</th><th>Estado</th><th class="num">Precio</th><th class="num">Importe</th><th></th></tr></thead><tbody>
-    ${items.map(i => { const t = Calc.itemTotal(i, v); return `<tr><td><b>${esc(i.concepto)}</b>${t === min && items.length > 1 ? ' <span class="etiqueta ambar">Más barato</span>' : ''}${i.fecha ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}${i.telefono || i.direccion ? `<div class="sub" style="font-size:12px">${i.telefono ? '📞 ' + esc(i.telefono) : ''} ${i.direccion ? '📍 ' + esc(i.direccion) : ''}</div>` : ''}${i.notas ? `<div class="sub" style="font-size:12px">${esc(i.notas)}</div>` : ''}</td>
+    ${items.map(i => { const t = Calc.itemTotal(i, v); return `<tr><td><b>${esc(i.concepto)}</b>${t === min && items.length > 1 ? ' <span class="etiqueta ambar">Más barato</span>' : ''}${i.fecha ? `<div class="sub" style="font-size:12px">${Calc.fecha(i.fecha)} ${esc(i.hora || '')}</div>` : ''}${i.telefono || i.direccion ? `<div class="sub" style="font-size:12px">${i.telefono ? '📞 ' + esc(i.telefono) : ''} ${i.direccion ? '📍 ' + esc(i.direccion) : ''}</div>` : ''}${Calc.extrasDe(i).length ? `<div class="sub" style="font-size:12px;color:var(--ambar)">➕ Aparte: ${esc(Calc.extrasTxt(i))}</div>` : ''}${i.notas ? `<div class="sub" style="font-size:12px">${esc(i.notas)}</div>` : ''}</td>
       <td>${esc(i.proveedor || '')}${i.url ? ` <a href="#" data-act="abrir" data-url="${esc(i.url)}">ver</a>` : ''}</td>
       <td><select data-estado="${i.id}" style="width:auto">${Object.entries(Calc.ESTADOS).map(([k, l]) => `<option value="${k}" ${i.estado === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       ${Calc.pendiente(i) ? `<td class="num" colspan="2"><span class="etiqueta ambar">Precio pendiente</span><div><button class="btn borde peq" style="margin-top:4px" data-act="editItem" data-id="${i.id}">💶 Poner precio</button></div></td>` : `<td class="num">${Calc.eur(+i.precio)}<div class="sub" style="font-size:11px">${Calc.MODOS[i.modo] || ''}</div></td><td class="num"><b>${Calc.eur(t)}</b></td>`}
@@ -603,6 +603,7 @@ function formItem(it, titulo) {
     <div class="campo"><label class="titulo">El precio es…</label><select name="modo">${Object.entries(Calc.MODOS).map(([k, l]) => `<option value="${k}" ${it.modo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="campo"><label class="titulo">Fecha (opcional)</label><input type="date" name="fecha" value="${it.fecha || ''}"></div>
     <div class="campo"><label class="titulo">Hora (salida-llegada)</label><input type="text" name="hora" value="${esc(it.hora || '')}" placeholder="08:30 – 11:05, directo"></div>
+    <div class="campo completo"><label class="titulo">➕ Costes aparte (no incluidos en el precio)</label><textarea name="extrasTxt" rows="2" placeholder="Uno por línea: concepto: importe. Ej.: Parking Europa-Park: 10">${esc(Calc.extrasAtexto(it))}</textarea><div class="ayuda">Se suman al precio de este concepto y al total del viaje (parking, consigna, tasas, suplementos…).</div></div>
     <div class="campo completo"><label class="titulo">Notas</label><textarea name="notas" placeholder="Cancelación gratis, asientos juntos, seguro incluido, código de cupón…">${esc(it.notas || '')}</textarea></div>
   </form><div class="acciones" style="justify-content:flex-end;margin-top:16px"><button class="btn sec" data-r="0">Cancelar</button><button class="btn" data-r="1">💾 Guardar</button></div>`);
   m.querySelector('[data-r="0"]').onclick = () => m.remove();
@@ -625,6 +626,7 @@ function formItem(it, titulo) {
       const nota = `Precio original: ${(+d.precioOrig).toLocaleString('es-ES')} ${d.moneda} (1 ${d.moneda} = ${t.toFixed(4)} €)`;
       d.notas = [String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(), nota].filter(Boolean).join(' · ');
     } else { d.precio = +d.precioOrig; d.moneda = 'EUR'; delete d.precioOrig; delete it.precioOrig; delete it.tasa; d.notas = String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(); }
+    it.extras = Calc.extrasDeTexto(d.extrasTxt); delete d.extrasTxt;
     Object.assign(it, d, { precio: +d.precio });
     if (+it.precio) { it.precioPendiente = false; it.notas = String(it.notas || '').replace(/\s*·?\s*Precio pendiente de consultar/i, '').trim(); }
     const v = viaje(); v.items = v.items || [];
@@ -657,6 +659,29 @@ function guardarEnlace(d) {
   const it = Object.assign(base, ex); if (ex.cat) it.cat = ex.cat;
   formItem(it, 'Guardar en “' + esc(v.nombre) + '”' + (ex.precio || ex.hora ? ' · datos rellenados desde la página, revísalos' : ''));
 }
+
+// --------- Seguro de viaje (no se busca: se apunta un presupuesto aproximado y se suma al total)
+function tSeguro(v) {
+  const its = (v.items || []).filter(i => i.cat === 'seguro');
+  const g = Calc.grupo(v), dest = (v.destinos || []).filter(Boolean).join(', ');
+  const webs = [['Google: comparar seguros de viaje', 'seguro de viaje familiar ' + (v.ambito === 'internacional' ? 'extranjero ' : '') + dest + ' ' + g.total + ' personas'], ['Google: seguro con cancelación', 'seguro de viaje con cancelación y asistencia médica ' + dest]];
+  return kpis(v) + `<div class="panel"><h3 style="margin-top:0">🛡️ Seguro de viaje</h3>
+    <div class="sub">La app no busca seguros: contrátalo donde prefieras y apunta aquí un <b>importe aproximado</b> (o el real). Se suma al presupuesto final, al resumen y al informe detallado.</div>
+    <div class="form" id="fSeguro" style="margin-top:12px">
+      <div class="campo"><label class="titulo">Aseguradora o tipo (opcional)</label><input type="text" id="segConcepto" placeholder="Ej.: Seguro familiar con cancelación"></div>
+      <div class="campo"><label class="titulo">Importe total aproximado (€)</label><input type="number" id="segPrecio" min="0" step="1" placeholder="Ej.: 60"></div></div>
+    <div class="acciones" style="margin-top:10px"><button class="btn" data-act="segAnadir">➕ Añadir al presupuesto</button>
+      ${webs.map(([l, q]) => `<button class="btn sec peq" data-act="abrir" data-url="${esc('https://www.google.com/search?q=' + encodeURIComponent(q))}" data-titulo="Seguros">🔍 ${esc(l)}</button>`).join('')}</div></div>
+    <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Mi seguro (${its.length})</h3><button class="btn sec" data-act="nuevoItem" data-cat="seguro">➕ Con más datos</button></div>
+      ${its.length ? tablaItems(v, its) : '<p class="sub">Todavía no has apuntado ningún seguro. Si no lo contratas, déjalo vacío: no suma nada.</p>'}</div>`;
+}
+ACT.segAnadir = async () => {
+  const v = viaje(), pr = +$('#segPrecio').value;
+  if (!(pr > 0)) return toast('⚠️ Escribe el importe aproximado del seguro');
+  v.items = v.items || [];
+  v.items.push({ id: uid(), cat: 'seguro', estado: 'elegida', modo: 'total', concepto: ($('#segConcepto').value || '').trim() || 'Seguro de viaje', proveedor: '', url: '', precio: pr, moneda: 'EUR', notas: 'Importe aproximado' });
+  await guardar(); render(); toast('✅ Seguro añadido al presupuesto: ' + Calc.eur(pr));
+};
 
 // --------- Presupuesto
 function tPresupuesto(v, enResumen) {
