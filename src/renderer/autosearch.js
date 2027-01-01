@@ -21,9 +21,11 @@ function panelAutoGratis(tab) {
   let extra = '';
   if (tab === 'alojamiento') {
     const f = filtroAloj(); const ida = v.ida ? new Date(v.ida + 'T12:00').getDay() : -1;
-    extra = `<div class="panel" style="background:var(--fondo);margin:12px 0 0"><div class="form" id="fAlojFil" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
+    const ref = v.refAloj || {};
+    extra = `<div class="panel" style="background:var(--fondo);margin:12px 0 0">${refBloque(v)}<div class="form" id="fAlojFil" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
       <div class="campo"><label class="titulo">💶 Precio máx. por noche (€)</label><input type="number" min="0" step="5" name="max" value="${f.max || ''}" placeholder="Sin límite"></div>
-      <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', calidad: 'Buena calidad/precio', valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="campo"><label class="titulo">Ordenar por</label><select name="orden">${Object.entries({ precio: 'Precio: más barato primero', precioDesc: 'Precio: más caro primero', calidad: 'Buena calidad/precio', ...(v.refAloj && v.refAloj.lat ? { ref: '📍 Más cerca de ' + v.refAloj.nombre } : {}), valoracion: 'Mejor valorados', servicios: 'Más servicios que pido' }).map(([k, l]) => `<option value="${k}" ${f.orden === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${v.refAloj && v.refAloj.lat ? `<div class="campo"><label class="titulo">📍 A pie de ${esc(v.refAloj.nombre)}</label><select name="refmax">${[[0, 'Cualquier distancia'], [0.5, 'Hasta 500 m'], [1, 'Hasta 1 km'], [2, 'Hasta 2 km'], [3, 'Hasta 3 km'], [5, 'Hasta 5 km']].map(([k, l]) => `<option value="${k}" ${+f.refmax === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
       <div class="campo"><label class="titulo">Valoración mínima</label><select name="rating">${[['0', 'Cualquiera'], ['3.5', '3,5 o más'], ['4', '4 o más'], ['4.5', '4,5 o más']].map(([k, l]) => `<option value="${k}" ${String(f.rating) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Servicios ${(v.servicios || []).length ? '(' + (v.serviciosModo === 'obligatorio' ? 'obligatorios' : 'preferentes') + ')' : ''}</label><label class="chip" style="width:100%"><input type="checkbox" name="todos" ${f.todos ? 'checked' : ''}>Solo con todos mis servicios</label></div>
       <div class="campo"><label class="titulo">📍 Dónde</label><select name="zona">${Object.entries(ZONAS).map(([k, l]) => `<option value="${k}" ${String(f.zona) === k ? 'selected' : ''}>${k === 'localidad' ? 'Solo en ' + esc(destActual(v).split(',')[0] || 'la localidad') : l}</option>`).join('')}</select></div>
@@ -49,7 +51,7 @@ function panelAutoGratis(tab) {
 }
 
 // "Solo con todos mis servicios" sale marcado si en el cuestionario elegiste servicios obligatorios
-const filtroAloj = () => { const v = typeof viaje === 'function' && viaje(); return Object.assign({ orden: 'precio', max: '', rating: 0, todos: !!(v && v.serviciosModo === 'obligatorio'), zona: 25, otros: false }, S.fAloj && S.fAloj.viaje === (v && v.id) ? S.fAloj : {}); };
+const filtroAloj = () => { const v = typeof viaje === 'function' && viaje(); return Object.assign({ orden: 'precio', max: '', rating: 0, todos: !!(v && v.serviciosModo === 'obligatorio'), zona: 25, otros: false, refmax: 0 }, S.fAloj && S.fAloj.viaje === (v && v.id) ? S.fAloj : {}); };
 const TIPOS_RES = { rural: '🏡 Casas rurales', hotel: '🏨 Hoteles', cabana: '🛖 Cabañas', camping: '⛺ Campings', apartamento: '🏢 Apartamentos', pension: '🛏️ Pensiones', hostal: '🏠 Hostales' };
 const TIPO_UNO = { rural: 'Casa rural', hotel: 'Hotel', cabana: 'Cabaña', camping: 'Camping', apartamento: 'Apartamento', pension: 'Pensión', hostal: 'Hostal' };
 // Tipos que se consideran equivalentes al elegido en el cuestionario (OpenStreetMap y los buscadores clasifican de forma distinta)
@@ -69,7 +71,7 @@ const enLocalidad = (i, loc) => { const n = normN(loc.split(',')[0]); return (i.
 document.addEventListener('change', e => {
   const f = e.target.closest('#fAlojFil'); if (!f) return;
   S.fAloj = { viaje: viaje().id, max: f.querySelector('[name=max]').value, orden: f.querySelector('[name=orden]').value, rating: +f.querySelector('[name=rating]').value, todos: f.querySelector('[name=todos]').checked,
-    zona: f.querySelector('[name=zona]').value, otros: f.querySelector('[name=fotros]').checked };
+    zona: f.querySelector('[name=zona]').value, otros: f.querySelector('[name=fotros]').checked, refmax: f.querySelector('[name=refmax]') ? +f.querySelector('[name=refmax]').value : 0 };
   repintar('alojamiento');
 });
 function aplicarFiltroAloj(lst) {
@@ -78,9 +80,11 @@ function aplicarFiltroAloj(lst) {
   const tiposOk = new Set(Calc.tiposAloj(viaje()).flatMap(t => COMPAT_TIPO[t] || [t]));
   let out = lst.filter(i => (!+f.max || i.noche == null || i.noche <= +f.max) && (!f.rating || (i.rating || 0) >= f.rating) && (!f.todos || !i.totalServ || i.cumple === i.totalServ)
     && (f.otros || !tiposOk.size || tiposOk.has(tipoDe(i)) || i.porNombre)
+    && (!(+f.refmax > 0) || i.refKm == null || i.refKm <= +f.refmax)
     && (i.porNombre || (f.zona === 'localidad' ? enLocalidad(i, loc) : (i.dist == null || i.dist <= +f.zona))));
   const P = i => i.precio ?? 1e9;
-  const orden = { precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), calidad: (a, b) => ((b.rating || 0) / Math.sqrt(P(b) === 1e9 ? 150 : P(b))) - ((a.rating || 0) / Math.sqrt(P(a) === 1e9 ? 150 : P(a))), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
+  const orden = { ref: (a, b) => (a.refKm ?? 1e9) - (b.refKm ?? 1e9), precio: (a, b) => P(a) - P(b), precioDesc: (a, b) => (b.precio ?? -1) - (a.precio ?? -1), calidad: (a, b) => ((b.rating || 0) / Math.sqrt(P(b) === 1e9 ? 150 : P(b))) - ((a.rating || 0) / Math.sqrt(P(a) === 1e9 ? 150 : P(a))), valoracion: (a, b) => (b.rating || 0) - (a.rating || 0), servicios: (a, b) => (b.cumple || 0) - (a.cumple || 0) || P(a) - P(b) }[f.orden] || (() => 0);
+  calcularRefLazy(lst);
   // Servicios preferentes: primero los que cumplen más servicios, y dentro de cada grupo el orden elegido
   const pref = (viaje().servicios || []).length && viaje().serviciosModo !== 'obligatorio' && !f.todos;
   out = out.sort(pref ? (a, b) => (b.totalServ ? b.cumple / b.totalServ : 0) - (a.totalServ ? a.cumple / a.totalServ : 0) || orden(a, b) : orden);
@@ -198,6 +202,7 @@ function tarjetaAloj(i, v) {
   const nota = i.rating ? (i.proveedor === 'Tripadvisor' || i.rating <= 5 ? i.rating * 2 : i.rating) : 0;
   const loc = i.localidad || destActual(v).split(',')[0];
   const distTxt = i.dist != null ? (i.dist < 1 ? 'a ' + Math.round(i.dist * 1000 / 50) * 50 + ' m del centro' : 'a ' + i.dist.toFixed(1).replace('.', ',') + ' km del centro') : '';
+  const refTxt = i.refKm != null && v.refAloj ? `🚶 ${i.refKm < 1 ? Math.round(i.refKm * 1000 / 10) * 10 + ' m' : i.refKm.toFixed(1).replace('.', ',') + ' km'}${i.refMin ? ' (≈ ' + i.refMin + ' min a pie)' : ''} de ${esc(v.refAloj.nombre)}${i.refExacta ? '' : ' · en línea recta ×1,3'}` : '';
   const serv = (i.servicios || []).slice(0, 5);
   const info = (i.info || []).map(trad);
   const ss = i.nombre + (loc ? ', ' + loc : '');
@@ -210,7 +215,7 @@ function tarjetaAloj(i, v) {
       <div class="aloj-cab"><div><h3 class="aloj-nombre">${i.url ? `<a href="#" data-act="abrir" data-url="${esc(i.url)}" data-titulo="${esc(i.nombre)}">${esc(i.nombre)}</a>` : esc(i.nombre)} ${i.estrellas ? `<span class="aloj-estrellas" title="${i.estrellas} estrellas">${'★'.repeat(Math.min(5, i.estrellas))}</span>` : ''}</h3>
         ${i.dealTxt ? `<span class="aloj-oferta">${esc(i.dealTxt)}</span>` : ''}</div>
         ${nota ? `<div class="aloj-nota"><div><b>${NOTA_TXT(nota)}</b><div class="sub" style="font-size:12px">${(i.reviews || 0).toLocaleString('es-ES')} comentarios</div></div><span class="aloj-puntos">${nota.toFixed(1).replace('.', ',')}</span></div>` : ''}</div>
-      <div class="aloj-ubic"><a href="#" data-act="abrir" data-url="${esc('https://www.google.com/maps/search/' + encodeURIComponent(i.nombre + ' ' + loc))}" data-titulo="Mapa">${esc(loc || 'Ver ubicación')}</a> · <a href="#" data-act="abrir" data-url="${esc('https://www.google.com/maps/search/' + encodeURIComponent(i.nombre + ' ' + loc))}" data-titulo="Mapa">Mostrar en el mapa</a>${distTxt ? ' · ' + distTxt : ''} · ${TIPO_UNO[tipoDe(i)]}</div>
+      <div class="aloj-ubic"><a href="#" data-act="abrir" data-url="${esc('https://www.google.com/maps/search/' + encodeURIComponent(i.nombre + ' ' + loc))}" data-titulo="Mapa">${esc(loc || 'Ver ubicación')}</a> · <a href="#" data-act="abrir" data-url="${esc('https://www.google.com/maps/search/' + encodeURIComponent(i.nombre + ' ' + loc))}" data-titulo="Mapa">Mostrar en el mapa</a>${distTxt ? ' · ' + distTxt : ''} · ${TIPO_UNO[tipoDe(i)]}</div>${refTxt ? `<div class="aloj-ubic" style="color:var(--ambar);font-weight:700">${refTxt}</div>` : ''}
       ${serv.length ? `<div class="aloj-servicios">${serv.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
       <div class="aloj-cuerpo"><div class="aloj-unidad">
         ${i.tipoTxt || info.length ? `<div class="sub" style="font-size:12px">Recomendado para tu grupo</div><b>${esc(trad(i.tipoTxt ? i.tipoTxt.charAt(0).toUpperCase() + i.tipoTxt.slice(1) : TIPO_UNO[tipoDe(i)]))}</b>` : ''}
@@ -302,7 +307,7 @@ ACT.autoAprobar = async el => {
   if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x.estado === 'elegida' && (!multi || x.parada === (S.destSel || 0))).forEach(x => { x.estado = 'opcion'; });
   const nuevoId = uid(); i.itemId = nuevoId;
   v.items.push({ id: nuevoId, ofertas: i.ofertas, duracionMin: i.duracionMin, vueloMin: i.vueloMin, cat: i.cat, estado: el.dataset.elegir ? 'elegida' : 'opcion', modo: i.modo || 'total', concepto: i.nombre, proveedor: i.proveedor || r.fuente, url: i.url || '', precio: i.precio || 0,
-    telefono: i.telefono || '', direccion: i.direccion || '', lat: i.lat, lon: i.lon, fecha: i.fecha || '', hora: i.hora || '', notas: [i.notas, i.precio == null && !i.sinPrecio ? 'Precio pendiente de consultar' : ''].filter(Boolean).join(' · '),
+    telefono: i.telefono || '', direccion: i.direccion || '', lat: i.lat, lon: i.lon, fecha: i.fecha || '', hora: i.hora || '', notas: [i.notas, fragRef(i, v), i.precio == null && !i.sinPrecio ? 'Precio pendiente de consultar' : ''].filter(Boolean).join(' · '),
     ...(par ? { parada: par.i, paradaNombre: par.destino, nochesParada: par.noches, fecha: par.ida || '', fechaFin: par.vuelta || '' } : {}) });
   i.aprobado = true; await guardar();
   toast(el.dataset.elegir ? '⭐ Elegido y añadido al presupuesto' : '✅ Añadido a tus opciones');
@@ -624,3 +629,51 @@ async function autoInvestigar(v, tipo) {
   return { items: items.slice(0, 24), fuente: 'YouTube, blogs y artículos', nota: '“' + q.web + '”' };
 }
 function panelInvestigar(tipo) { return ClaudeCopia.pista(); }
+
+// ---------- Distancia a un lugar de referencia (p. ej. Europa-Park): distancia REAL andando por calles, no en línea recta
+function refBloque(v) {
+  const ref = v.refAloj || {};
+  return `<div style="margin-bottom:12px"><div class="titulo" style="font-weight:700">📍 Cerca de un lugar (ej.: Europa-Park)</div>
+    <div class="fila" style="gap:8px;flex-wrap:wrap;margin-top:6px"><input type="text" id="refTexto" value="${esc(ref.texto || '')}" placeholder="Escribe el lugar al que quieres llegar andando desde el alojamiento" style="flex:3;min-width:260px"><button class="btn" data-act="refFijar">📍 Fijar lugar</button>${ref.lat ? '<button class="btn sec" data-act="refQuitar">✕ Quitar</button>' : ''}</div>
+    <div class="sub" style="margin-top:4px">${ref.lat ? `Midiendo la distancia <b>a pie por calles</b> desde cada alojamiento hasta <b>${esc(ref.nombre)}</b>. Elige «Más cerca de…» en Ordenar por y la distancia máxima a pie en los filtros. También se lo pediré a Claude en «Pedir a Claude».` : 'Fija un lugar y cada alojamiento mostrará cuánto hay andando hasta él; podrás ordenar y filtrar por esa distancia.'}</div></div>`;
+}
+ACT.refFijar = async el => {
+  const v = viaje(), t = ($('#refTexto').value || '').trim(); if (!t) return toast('⚠️ Escribe el lugar');
+  el.disabled = true;
+  try {
+    const dest = destActual(v); let g = null;
+    for (const q of [t + ', ' + dest, t]) { try { g = await geocode(q, ''); if (g) break; } catch { /* siguiente */ } }
+    if (!g) throw new Error('No encuentro ese lugar. Prueba con nombre y localidad (p. ej. «Europa-Park, Rust»).');
+    v.refAloj = { texto: t, nombre: t.split(',')[0].trim(), lat: g.lat, lon: g.lon };
+    const r = AUTO[autoKey('alojamiento')]; if (r) (r.items || []).forEach(i => { delete i.refKm; delete i.refMin; delete i.refExacta; });
+    S.fAloj = Object.assign(filtroAloj(), { viaje: v.id, orden: 'ref' }); await guardar(); render(); toast('📍 Lugar fijado: ' + v.refAloj.nombre);
+  } catch (e) { el.disabled = false; toast('⚠️ ' + errMsg(e)); }
+};
+ACT.refQuitar = async () => { const v = viaje(); delete v.refAloj; const r = AUTO[autoKey('alojamiento')]; if (r) (r.items || []).forEach(i => { delete i.refKm; delete i.refMin; delete i.refExacta; }); S.fAloj = Object.assign(filtroAloj(), { viaje: v.id, orden: 'precio', refmax: 0 }); await guardar(); render(); };
+let REF_EN_CURSO = false;
+// Calcula en segundo plano la distancia a pie de cada resultado (ruta andando de OpenStreetMap/FOSSGIS; si falla, línea recta × 1,3)
+async function calcularRefLazy(lst) {
+  const v = viaje(), ref = v && v.refAloj; if (!ref || !ref.lat || REF_EN_CURSO) return;
+  const pend = lst.filter(i => i.refKm == null && !i.refFallo);
+  if (!pend.length) return;
+  REF_EN_CURSO = true;
+  try {
+    for (const i of pend) if (i.lat == null) { try { const g = await geocode(i.ubicTxt || i.direccion || (i.nombre + ', ' + (i.localidad || destActual(v))), ''); if (g) { i.lat = g.lat; i.lon = g.lon; } } catch { /* sin coordenadas */ } }
+    const rec = pend.filter(i => i.lat != null).map(i => ({ i, d: distKm(ref, { lat: +i.lat, lon: +i.lon }) })).sort((a, b) => a.d - b.d);
+    for (const x of rec) { x.i.refKm = x.d * 1.3; x.i.refMin = Math.round(x.d * 1.3 / 5 * 60); x.i.refExacta = false; } // provisional
+    const top = rec.slice(0, 30); let k = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (k < top.length) {
+        const { i } = top[k++];
+        try {
+          const j = await bridge.getJson(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${ref.lon},${ref.lat};${i.lon},${i.lat}?overview=false`);
+          const r0 = j && j.routes && j.routes[0]; if (r0) { i.refKm = r0.distance / 1000; i.refMin = Math.max(1, Math.round(r0.duration / 60)); i.refExacta = true; }
+        } catch { /* se queda la estimación en línea recta */ }
+      }
+    }));
+    pend.filter(i => i.refKm == null).forEach(i => { i.refFallo = true; });
+  } finally { REF_EN_CURSO = false; }
+  if (S.tab === 'alojamiento' && viaje() === v && $('#autoRes')) repintar('alojamiento');
+}
+
+const fragRef = (i, v) => i.refKm != null && v.refAloj ? `A ${i.refKm < 1 ? Math.round(i.refKm * 1000 / 10) * 10 + ' m' : i.refKm.toFixed(1).replace('.', ',') + ' km'} a pie de ${v.refAloj.nombre}${i.refExacta ? '' : ' (estimado, línea recta ×1,3)'}` : '';

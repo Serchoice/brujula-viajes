@@ -78,9 +78,41 @@ const Mas = (() => {
   // ------------------------------------------------------------------ Documentos
   const tam = b => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
   const icono = n => (/\.pdf$/i.test(n) ? '📕' : /\.(png|jpe?g|gif|webp|heic)$/i.test(n) ? '🖼️' : /\.(docx?|odt|txt)$/i.test(n) ? '📄' : /\.(xlsx?|csv)$/i.test(n) ? '📊' : '📎');
+  // ------------------------------------------------------------------ ¿Necesito pasaporte? (ciudadano español; orientativo)
+  const DNI_OK = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IS IT LV LI LT LU MT NL NO PL PT RO SK SI SE CH ES AD MC SM VA'.split(' ');
+  const CONFIRMAR = 'AL ME RS BA MK XK MD UA GE'.split(' ');
+  const NOMBRES = { GB: 'Reino Unido', US: 'Estados Unidos', CA: 'Canadá' };
+  // devuelve { nivel: 'dni' | 'pasaporte' | 'confirmar', txt }
+  function docPais(cc) {
+    cc = String(cc || '').toUpperCase();
+    if (cc === 'ES') return { nivel: 'dni', txt: 'Viaje dentro de España: basta el DNI (los menores, su DNI o pasaporte).' };
+    if (DNI_OK.includes(cc)) return { nivel: 'dni', txt: 'No necesitas pasaporte: vale el DNI en vigor (o el pasaporte). Los niños también necesitan su propio DNI o pasaporte, no valen en el del padre o la madre. Lleva la Tarjeta Sanitaria Europea.' };
+    if (cc === 'GB') return { nivel: 'pasaporte', txt: 'SÍ necesitas pasaporte (el DNI ya no vale para entrar en Reino Unido) y una autorización electrónica ETA (de pago) antes de viajar, también para los niños. Pide la GHIC o un seguro médico.' };
+    if (cc === 'US') return { nivel: 'pasaporte', txt: 'SÍ necesitas pasaporte electrónico y autorización ESTA (de pago, con antelación) para cada viajero, niños incluidos. Conviene seguro médico.' };
+    if (cc === 'CA') return { nivel: 'pasaporte', txt: 'SÍ necesitas pasaporte y autorización electrónica eTA para cada viajero.' };
+    if (CONFIRMAR.includes(cc)) return { nivel: 'confirmar', txt: 'Pasaporte recomendado: algunos de estos países admiten DNI, otros no, y piden vigencia mínima. Confírmalo en la web del Ministerio de Exteriores antes de reservar.' };
+    if (!cc) return { nivel: 'confirmar', txt: 'No he podido identificar el país. Fuera de la UE, Schengen y el Espacio Económico Europeo normalmente hace falta pasaporte (y a veces visado).' };
+    return { nivel: 'pasaporte', txt: 'SÍ necesitas pasaporte (con vigencia de 3 a 6 meses más allá de la salida, según el país) y comprueba si hace falta visado o autorización electrónica. Todos los viajeros, niños incluidos.' };
+  }
+  const colorNivel = { dni: '#3fae6a', pasaporte: 'var(--naranja, #F54E24)', confirmar: 'var(--ambar, #FF9900)' };
+  async function montarDocsPais(v, id) {
+    const el = document.getElementById(id); if (!el) return;
+    const dests = (v.destinos || []).filter(Boolean); if (!dests.length) { el.innerHTML = '<span class="sub">Indica un destino.</span>'; return; }
+    const filas = [];
+    for (const d of dests) {
+      let cc = '', nombre = '';
+      const txt = d.split(',')[0].trim();
+      try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(txt)); const g = (j.results || [])[0]; if (g) { cc = g.country_code || ''; nombre = g.country || ''; } } catch (e) { /* sin red */ }
+      if (!cc && v.ambito !== 'internacional') { cc = 'ES'; nombre = 'España'; }
+      const r = docPais(cc); filas.push({ d, nombre: nombre || NOMBRES[cc] || cc, r });
+    }
+    el.innerHTML = filas.map(f => `<div style="border-left:5px solid ${colorNivel[f.r.nivel]};padding:8px 12px;margin-bottom:8px;background:rgba(255,255,255,.04);border-radius:6px"><b>${f.r.nivel === 'dni' ? '🪪' : '🛂'} ${esc(f.d.split(',')[0])}${f.nombre ? ' (' + esc(f.nombre) + ')' : ''}: ${f.r.nivel === 'dni' ? 'DNI suficiente' : f.r.nivel === 'pasaporte' ? 'PASAPORTE' : 'confirma el pasaporte'}</b><div class="sub" style="margin-top:4px">${esc(f.r.txt)}</div></div>`).join('') + '<div class="sub" style="font-size:12px">Orientativo para ciudadanos españoles. Confirma requisitos de entrada, vigencia y visados en la web del Ministerio de Exteriores (Recomendaciones de viaje).</div>';
+  }
+  const panelDocsPais = id => `<div class="panel"><h3 style="margin-top:0">🛂 ¿Necesito pasaporte?</h3><div id="${id}"><span class="cargando"></span> Comprobando el destino…</div></div>`;
+
   function tDocs(v) {
     const d = v.docs || [];
-    return `<div class="panel"><h3 style="margin-top:0">📎 Documentos del viaje</h3>
+    return panelDocsPais('docsPaisD') + `<div class="panel"><h3 style="margin-top:0">📎 Documentos del viaje</h3>
       <div class="sub">Guarda aquí billetes, confirmaciones de reserva, seguros o pasaportes (PDF, fotos…). Se copian a tu PC dentro de los datos de la app y se abren con un clic, también sin internet. <b>No entran en la copia de seguridad de Ajustes</b>: guárdalos aparte si son importantes.</div>
       <div class="acciones" style="margin:12px 0"><button class="btn" data-act="docAdd">➕ Añadir documentos</button></div>
       ${d.length ? `<table class="tabla"><tbody>${d.map(x => `<tr><td>${icono(x.nombre)} <b>${esc(x.nombre)}</b><div class="sub" style="font-size:12px">${tam(x.tam || 0)} · añadido el ${fmt(x.fecha)}</div></td>
@@ -108,13 +140,14 @@ const Mas = (() => {
   const INDOOR = /museo|escape|spa|termas|cine|teatro|acuario|galer|centro comercial|bodega|catedral|castillo|cueva|mazmorra|taller|cata|aquapark|parque acu|planetario|exposici/i;
 
   function tGuia(v) {
-    return `<div class="panel"><h3 style="margin-top:0">🌦️ Tiempo por día y plan B</h3><div id="guiaTiempo"><span class="cargando"></span> Cargando el tiempo…</div></div>
+    return panelDocsPais('docsPaisG') + `<div class="panel"><h3 style="margin-top:0">🌦️ Tiempo por día y plan B</h3><div id="guiaTiempo"><span class="cargando"></span> Cargando el tiempo…</div></div>
       <div class="panel"><h3 style="margin-top:0">💱 Moneda y consejos del país</h3><div id="guiaPais"><span class="cargando"></span> Buscando datos del destino…</div></div>
       <div class="panel"><h3 style="margin-top:0">📅 Calendario</h3><div class="sub">Lleva el viaje a Google Calendar, Outlook o el calendario del móvil: estancias, check-in y check-out, vuelos, trenes, actividades con hora, coche de alquiler y fechas límite de reserva.</div>
         <div class="acciones" style="margin-top:10px"><button class="btn" data-act="exportarIcs">📅 Exportar al calendario (.ics)</button></div></div>`;
   }
 
   async function montarGuia(v) {
+    montarDocsPais(v, 'docsPaisG');
     const dest = (v.destinos || []).find(Boolean), t = document.getElementById('guiaTiempo'), p = document.getElementById('guiaPais'); if (!dest) { if (t) t.innerHTML = '<span class="sub">Indica un destino.</span>'; if (p) p.innerHTML = ''; return; }
     let geo = null; try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(dest.split(',')[0].trim())); geo = (j.results || [])[0]; } catch (e) { /* sin red */ }
     if (!geo) { try { const g = await geocode(dest); geo = { latitude: g.lat, longitude: g.lon, country_code: '', name: dest }; } catch (e) { /* nada */ } }
@@ -203,6 +236,6 @@ const Mas = (() => {
     try { const f = await bridge.icsSave(construirIcs(v), v.nombre || 'viaje'); if (f) toast('📅 Calendario guardado. Ábrelo o impórtalo en Google Calendar/Outlook.', 6000); } catch (e) { toast('⚠️ ' + errMsg(e)); }
   };
 
-  return { tReservas, tDocs, tGuia, montarGuia, construirIcs, totalDe };
+  return { tReservas, tDocs, tGuia, montarGuia, montarDocsPais, panelDocsPais, docPais, construirIcs, totalDe };
 })();
 window.Mas = Mas;

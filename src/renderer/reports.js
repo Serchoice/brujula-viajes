@@ -116,12 +116,13 @@
     const vuelta = vuelve ? t[t.length - 1].km : 0;
     return { ida: r.totalKm - vuelta, vuelta, total: r.totalKm, vuelve, minIda: t.slice(0, vuelve ? -1 : undefined).reduce((s, x) => s + (x.min || 0), 0), minVuelta: vuelve ? t[t.length - 1].min : 0 };
   }
-  const txtKm = v => { const k = kmIdaVuelta(v); if (!k) return ''; return k.vuelve ? `Ida ${Math.round(k.ida)} km · Vuelta ${Math.round(k.vuelta)} km · Total estimado ${Math.round(k.total)} km` : `Ida ${Math.round(k.ida)} km (sin vuelta al origen)`; };
+  const txtKm = v => { const k = kmIdaVuelta(v); if (!k) return ''; const ex = +v.kmExtra > 0 ? ' · + ' + Math.round(+v.kmExtra) + ' km intermedios' : ''; return (k.vuelve ? `Ida ${Math.round(k.ida)} km · Vuelta ${Math.round(k.vuelta)} km · Total estimado ${Math.round(k.total)} km` : `Ida ${Math.round(k.ida)} km (sin vuelta al origen)`) + ex; };
   function combustible(v) {
     const r = v.ruta, c = v.combustible || {};
+    const extra = Math.max(0, +v.kmExtra || 0);
     if (!usaCoche(v) || !r || !r.totalKm) return null;
-    const litros = r.totalKm * (+c.consumo || 0) / 100;
-    return { km: r.totalKm, litros, precio: +c.precio || 0, tipo: COMB[c.tipo] || 'Combustible', coste: litros * (+c.precio || 0), fuente: c.fuente || '', fecha: c.fecha || '' };
+    const km = r.totalKm + extra, litros = km * (+c.consumo || 0) / 100;
+    return { km, kmExtra: extra, litros, precio: +c.precio || 0, tipo: COMB[c.tipo] || 'Combustible', coste: litros * (+c.precio || 0), fuente: c.fuente || '', fecha: c.fecha || '' };
   }
 
   function presupuesto(v) {
@@ -139,7 +140,7 @@
       else filas.push({ cat, label, importe: Math.min(...de.map(i => itemTotal(i, v))), estimado: true, n: 1 });
     }
     const comb = combustible(v);
-    if (comb) filas.push({ cat: 'combustible', label: '⛽ Combustible (' + (kmIdaVuelta(v) && kmIdaVuelta(v).vuelve ? 'ida ' + Math.round(kmIdaVuelta(v).ida) + ' + vuelta ' + Math.round(kmIdaVuelta(v).vuelta) + ' km' : Math.round(comb.km) + ' km') + ')', importe: comb.coste, estimado: true, n: 1 });
+    if (comb) filas.push({ cat: 'combustible', label: '⛽ Combustible (' + (kmIdaVuelta(v) && kmIdaVuelta(v).vuelve ? 'ida ' + Math.round(kmIdaVuelta(v).ida) + ' + vuelta ' + Math.round(kmIdaVuelta(v).vuelta) + ' km' : Math.round(comb.km - comb.kmExtra) + ' km') + (comb.kmExtra ? ' + ' + Math.round(comb.kmExtra) + ' km intermedios' : '') + ')', importe: comb.coste, estimado: true, n: 1 });
     if (enTramos(v) && window.Tramos.costePublico(v)) filas.push({ cat: 'publico', label: '🚇 Transporte público (metro, tren, autobús)', importe: window.Tramos.costePublico(v), estimado: true, n: 1 });
     if (!enTramos(v) && usa(v, 'avion', 'tren', 'ave') && v.combAlquiler && v.combAlquiler.coste) filas.push({ cat: 'combAlquiler', label: '⛽ Gasolina coche de alquiler (' + Math.round(v.combAlquiler.km) + ' km)', importe: v.combAlquiler.coste, estimado: true, n: 1 });
     if (usaCoche(v) && +v.peajes) filas.push({ cat: 'peajes', label: '🛣️ Peajes y aparcamientos', importe: +v.peajes, estimado: true, n: 1 });
@@ -258,6 +259,14 @@
     return { titulo: 'Informe detallado · ' + (v.nombre || 'Viaje'), subtitulo: 'Desglose completo de precios y opciones', secciones: secs };
   }
 
+  // Qué incluye el informe para la agencia (lo elige Sergio en la pestaña Informes)
+  const SEC_AG = { datos: 'Datos del viaje', prefs: 'Preferencias (alojamiento y transporte)', presup: 'Presupuesto orientativo', sug: 'Sugerencias del cliente', obs: 'Observaciones' };
+  const CATS_AG_DEF = ['alojamiento', 'vuelo', 'tren', 'coche'];
+  function cfgAgente(v) {
+    const c = v.agenteCfg || {};
+    const sec = {}; for (const k of Object.keys(SEC_AG)) sec[k] = !c.sec || c.sec[k] !== false;
+    return { sec, cats: Array.isArray(c.cats) ? c.cats : CATS_AG_DEF.slice(), items: Array.isArray(c.items) ? c.items : [] };
+  }
   // Informe para agente de viajes: solo datos del viaje, preferencias de alojamiento y transporte, presupuesto de alojamiento + transporte y las sugerencias del cliente
   function informeAgente(v, ajustes) {
     const b = presupuesto(v);
@@ -267,15 +276,19 @@
     secs.push({ titulo: 'Solicitud para agencia de viajes', parrafos: [
       'Solicitamos que organicen el viaje descrito a continuación, respetando en lo posible las preferencias y el presupuesto indicados.'
     ].concat(contacto) });
-    secs.push({ titulo: 'Datos del viaje', parrafos: datosViaje(v, true) });
+    const cfg = cfgAgente(v);
+    if (cfg.sec.datos) secs.push({ titulo: 'Datos del viaje', parrafos: datosViaje(v, true) });
     // Preferencias: solo alojamiento y transporte (sin restaurantes, bares ni rutas)
-    secs.push({ titulo: 'Preferencias', parrafos: preferencias(v).filter(x => !/^(Restaurantes|Rutas por la naturaleza|Alquiler de vehículo)::/.test(x)) });
-    const CATS_AG = ['alojamiento', 'vuelo', 'tren', 'coche', 'traslado', 'publico'];
-    const filas = b.filas.filter(f => CATS_AG.includes(f.cat)), total = filas.reduce((s, f) => s + f.importe, 0);
-    secs.push({ titulo: 'Presupuesto orientativo', parrafos: ['Alojamiento y transporte::' + eur(total)].concat(v.presupuestoMax ? ['Presupuesto máximo del cliente::' + eur(+v.presupuestoMax)] : []),
+    if (cfg.sec.prefs) secs.push({ titulo: 'Preferencias', parrafos: preferencias(v).filter(x => !/^(Restaurantes|Rutas por la naturaleza|Alquiler de vehículo)::/.test(x)) });
+    const filas = b.filas.filter(f => cfg.cats.includes(f.cat)), total = filas.reduce((s, f) => s + f.importe, 0);
+    if (cfg.sec.presup && filas.length) secs.push({ titulo: 'Presupuesto orientativo', parrafos: ['Total de los conceptos incluidos::' + eur(total)].concat(v.presupuestoMax ? ['Presupuesto máximo del cliente::' + eur(+v.presupuestoMax)] : []),
       tabla: { cabecera: ['Concepto', 'Estado', 'Importe'], filas: filas.map(f => [f.label, (f.sinCalcular ? 'Sin calcular' : f.pendiente ? 'Elegido (falta algún precio)' : f.estimado ? 'Estimado' : 'Elegido'), eur(f.importe)]), total: ['TOTAL', '', eur(total)] } });
-    if (v.sugerenciaAgente && v.sugerenciaAgente.trim()) secs.push({ titulo: 'Sugerencias del cliente', parrafos: v.sugerenciaAgente.trim().split(/\n+/) });
-    if (v.notas) secs.push({ titulo: 'Observaciones', parrafos: [v.notas] });
+    // Gestiones que se piden a la agencia (p. ej. comprar las entradas de un parque)
+    const pedidos = unicos(v.items || []).filter(i => cfg.items.includes(i.id));
+    if (pedidos.length) secs.push({ titulo: 'Gestiones que solicitamos a la agencia', parrafos: ['Rogamos que gestionen la reserva o compra de los siguientes conceptos:'],
+      tabla: { cabecera: ['Concepto', 'Tipo', 'Fecha', 'Viajeros', 'Importe aprox.'], filas: pedidos.map(i => [i.concepto + (extrasTxt(i) ? ' (+ ' + extrasTxt(i) + ')' : ''), CATS[i.cat] ? CATS[i.cat].replace(/^\S+\s/, '') : i.cat, i.fecha ? fecha(i.fecha) + (i.hora ? ' ' + i.hora : '') : 'Según el viaje', String(v.personas || 1) + (+v.ninos ? ' (' + txtGrupo(v) + ')' : ''), pendiente(i) ? 'Pendiente' : eur(itemTotal(i, v))]) } });
+    if (cfg.sec.sug && v.sugerenciaAgente && v.sugerenciaAgente.trim()) secs.push({ titulo: 'Sugerencias del cliente', parrafos: v.sugerenciaAgente.trim().split(/\n+/) });
+    if (cfg.sec.obs && v.notas) secs.push({ titulo: 'Observaciones', parrafos: [v.notas] });
     return { titulo: 'Solicitud de viaje · ' + (v.nombre || 'Viaje'), subtitulo: 'Documento para agente de viajes · ' + new Date().toLocaleDateString('es-ES'), secciones: secs };
   }
 
@@ -319,6 +332,6 @@
     <footer>Generado el ${new Date().toLocaleString('es-ES')} con Brújula Viajes. Precios orientativos: confírmalos al reservar.</footer></body></html>`;
   }
 
-  window.Calc = { extrasDe, extrasTotal, extrasTxt, extrasAtexto, extrasDeTexto, enTramos, trs, principalTr, usa, txtTransportes, grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
+  window.Calc = { SEC_AG, cfgAgente, extrasDe, extrasTotal, extrasTxt, extrasAtexto, extrasDeTexto, enTramos, trs, principalTr, usa, txtTransportes, grupo, txtGrupo, urlBooking, completarEnlace, serpGrupo, pendiente, elegido, paradas, vParada, unicos, catVisible, kmIdaVuelta, txtKm, tiposAloj, CATS, TRANSPORTE, ALOJ, SERV, MODOS, ESTADOS, COMB, eur, fecha, noches, usaCoche, itemTotal, combustible, presupuesto };
   window.Informes = { resumen: informeResumen, detallado: informeDetallado, agente: informeAgente, equipaje: informeEquipaje, html: reportHtml };
 })();

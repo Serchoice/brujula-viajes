@@ -258,7 +258,7 @@ function vViaje() {
   const v = viaje(); if (!v) return vInicio();
   if (!tabsDe(v).some(([k]) => k === S.tab)) S.tab = 'resumen';
   const tabs = tabsDe(v).map(([k, l]) => [k, k === 'ruta' && Calc.usa(v, 'avion') && !Calc.usaCoche(v) ? '✈️ Distancia y vuelo' : l]).map(([k, l]) => `<button class="tab ${S.tab === k ? 'activo' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('');
-  const cuerpo = ({ claude: v => ClaudeCopia.tab(v), material: v => Material.tab(v), resumen: v => Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, seguro: tSeguro, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
+  const cuerpo = ({ claude: v => ClaudeCopia.tab(v), material: v => Material.tab(v), resumen: v => Mas.panelDocsPais('docsPaisR') + Plan.tResumenFinal(v) + tPresupuesto(v, true), tematico: tTematico, ruta: tRuta, alojamiento: () => tBusqueda('alojamiento'), trenes: () => tBusqueda('trenes'), vuelos: () => tBusqueda('vuelos'), traslados: tTraslados, coche: () => tBusqueda('coche'), actividades: () => tBusqueda('actividades'), naturaleza: tNaturaleza, comida: tComida, seguro: tSeguro, cupones: v => window.Cupones.tab(v), reservas: v => Mas.tReservas(v), guia: v => Mas.tGuia(v), docs: v => Mas.tDocs(v), presupuesto: tPresupuesto, informes: tInformes, equipaje: tEquipaje }[S.tab] || tResumen)(v);
   return `<div class="cabecera"><div><div class="sub" style="font-size:12px"><a href="#" data-act="irInicio">◀ Mis viajes</a></div><h1>${esc(v.nombre)}</h1>
     <div class="sub">📍 ${esc((v.destinos || []).filter(Boolean).join(' → '))} · 📅 ${Calc.fecha(v.ida)} → ${Calc.fecha(v.vuelta)} · 👥 ${+v.ninos ? esc(Calc.txtGrupo(v)) : v.personas}${Temas.tema(v) ? ' · ' + Temas.tema(v).emoji + ' ' + esc(Temas.tema(v).nombre) : ''}</div></div>
     <div class="acciones"><button class="btn" data-act="cambiosRapidos" title="Añadir días, paradas, cambiar vuelos o coche de alquiler sin rehacer nada">✏️ Cambios rápidos</button><button class="btn sec" data-act="editar">Editar cuestionario</button><button class="btn sec" data-act="duplicar">⧉ Duplicar</button><button class="btn peligro" data-act="borrarViaje">🗑 Borrar</button></div></div>
@@ -390,10 +390,10 @@ function tRuta(v) {
       <div class="campo"><label class="titulo">Combustible</label><select id="cTipo">${Object.entries(Calc.COMB).map(([k, l]) => `<option value="${k}" ${c.tipo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Consumo (l/100 km)</label><input type="number" id="cConsumo" step="0.1" min="1" value="${c.consumo ?? aj().consumo}"></div>
       <div class="campo"><label class="titulo">Precio (€/litro)</label><input type="number" id="cPrecio" step="0.001" min="0" value="${c.precio ?? ''}" placeholder="Pulsa “Precio real”"></div>
-      <div class="campo"><label class="titulo">Peajes y parking (€)</label><input type="number" id="cPeajes" min="0" step="0.01" value="${v.peajes ?? ''}"></div></div>
+      <div class="campo"><label class="titulo">Peajes y parking (€)</label><input type="number" id="cPeajes" min="0" step="0.01" value="${v.peajes ?? ''}"></div><div class="campo"><label class="titulo">➕ Km intermedios estimados</label><input type="number" id="cKmExtra" min="0" step="1" value="${v.kmExtra ?? ''}" placeholder="Ej.: 150"><div class="ayuda">Excursiones y desplazamientos locales con el coche, además de los km de la ruta.</div></div></div>
     <div class="acciones" style="margin-top:12px"><button class="btn" data-act="precioReal">📡 Precio real medio de hoy</button><button class="btn sec" data-act="guardarComb">💾 Guardar</button></div>
     <div id="fuelInfo">${c.fuente ? `<div class="sub" style="margin-top:8px">Precio: ${esc(c.fuente)} ${c.fecha ? '· ' + esc(c.fecha) : ''}</div>` : ''}</div>
-    ${comb ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><div class="l">Litros</div><div class="v">${comb.litros.toFixed(1)}</div></div><div class="kpi"><div class="l">Coste combustible</div><div class="v" style="color:var(--ambar)">${Calc.eur(comb.coste)}</div></div><div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(comb.coste / Math.max(1, +v.personas))}</div></div></div>` : (r ? '' : '<p class="sub">Calcula la ruta para estimar el gasto.</p>')}
+    ${comb ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><div class="l">Km totales${+v.kmExtra ? ' (' + Math.round(comb.km - +v.kmExtra) + ' ruta + ' + Math.round(+v.kmExtra) + ' intermedios)' : ''}</div><div class="v">${Math.round(comb.km)}</div></div><div class="kpi"><div class="l">Litros</div><div class="v">${comb.litros.toFixed(1)}</div></div><div class="kpi"><div class="l">Coste combustible</div><div class="v" style="color:var(--ambar)">${Calc.eur(comb.coste)}</div></div><div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(comb.coste / Math.max(1, +v.personas))}</div></div></div>` : (r ? '' : '<p class="sub">Calcula la ruta para estimar el gasto.</p>')}
     ${v.ambito === 'internacional' ? '<div class="aviso">El precio real automático es la media de España. En el extranjero, introduce el precio del país de destino.</div>' : ''}</div>`
     : '<div class="info">Has elegido viajar en ' + esc(Calc.txtTransportes(v)) + '. Las distancias sirven de referencia; el gasto de combustible del viaje principal solo se calcula para coche propio o de alquiler.</div>' + panelCombAlquiler(v)}`;
 }
@@ -409,9 +409,9 @@ function tRutaTramos(v) {
       <div class="campo"><label class="titulo">Combustible</label><select id="cTipo">${Object.entries(Calc.COMB).map(([k, l]) => `<option value="${k}" ${c.tipo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="campo"><label class="titulo">Consumo (l/100 km)</label><input type="number" id="cConsumo" step="0.1" min="1" value="${c.consumo ?? aj().consumo}"></div>
       <div class="campo"><label class="titulo">Precio (€/litro) en el país del viaje</label><input type="number" id="cPrecio" step="0.001" min="0" value="${c.precio ?? ''}"></div>
-      <div class="campo"><label class="titulo">Peajes, viñeta y parking (€)</label><input type="number" id="cPeajes" min="0" step="0.01" value="${v.peajes ?? ''}"></div></div>
+      <div class="campo"><label class="titulo">Peajes, viñeta y parking (€)</label><input type="number" id="cPeajes" min="0" step="0.01" value="${v.peajes ?? ''}"></div><div class="campo"><label class="titulo">➕ Km intermedios estimados</label><input type="number" id="cKmExtra" min="0" step="1" value="${v.kmExtra ?? ''}" placeholder="Ej.: 150"><div class="ayuda">Excursiones y desplazamientos locales con el coche, además de los km de la ruta.</div></div></div>
     <div class="acciones" style="margin-top:12px"><button class="btn sec" data-act="guardarComb">💾 Guardar</button></div>
-    ${comb ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><div class="l">Litros</div><div class="v">${comb.litros.toFixed(1)}</div></div><div class="kpi"><div class="l">Coste combustible</div><div class="v" style="color:var(--ambar)">${Calc.eur(comb.coste)}</div></div><div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(comb.coste / Math.max(1, +v.personas))}</div></div></div>` : '<div class="info" style="margin-top:12px">Pulsa «Calcular ruta en coche» para ver los kilómetros y el gasto.</div>'}
+    ${comb ? `<div class="kpis" style="margin-top:14px"><div class="kpi"><div class="l">Km totales${+v.kmExtra ? ' (' + Math.round(comb.km - +v.kmExtra) + ' ruta + ' + Math.round(+v.kmExtra) + ' intermedios)' : ''}</div><div class="v">${Math.round(comb.km)}</div></div><div class="kpi"><div class="l">Litros</div><div class="v">${comb.litros.toFixed(1)}</div></div><div class="kpi"><div class="l">Coste combustible</div><div class="v" style="color:var(--ambar)">${Calc.eur(comb.coste)}</div></div><div class="kpi"><div class="l">Por persona</div><div class="v">${Calc.eur(comb.coste / Math.max(1, +v.personas))}</div></div></div>` : '<div class="info" style="margin-top:12px">Pulsa «Calcular ruta en coche» para ver los kilómetros y el gasto.</div>'}
     <div class="aviso" style="margin-top:10px">El precio automático de España no vale en Alemania o Suiza: escribe el precio por litro de allí. En Suiza y Austria, recuerda la viñeta de autopista.</div></div>` : '<div class="info">Este recorrido no incluye tramos en coche, así que no hay gasolina que calcular.</div>');
 }
 // Gasolina del coche de alquiler recogido en el aeropuerto/estación de destino
@@ -481,6 +481,7 @@ function leerComb() {
   v.combustible.tipo = $('#cTipo').value; v.combustible.consumo = +$('#cConsumo').value || 0;
   const p = $('#cPrecio').value; if (p !== '' && +p !== v.combustible.precio) { v.combustible.precio = +p; v.combustible.fuente = v.combustible.fuente && v.combustible._auto === +p ? v.combustible.fuente : 'Introducido manualmente'; }
   v.peajes = $('#cPeajes').value;
+  const ke = $('#cKmExtra'); if (ke) v.kmExtra = ke.value === '' ? '' : Math.max(0, +ke.value || 0);
 }
 ACT.guardarComb = async () => { leerComb(); await guardar(); render(); toast('💾 Guardado'); };
 ACT.precioReal = async el => {
@@ -702,10 +703,30 @@ function tInformes(v) {
   ];
   return `<div class="tarjetas">${tipos.map(([k, t, d]) => `<div class="tarjeta"><div class="franja"></div><h3>${t}</h3><p class="meta">${d}</p>
     <div class="acciones">${k === 'detallado' ? `<button class="btn peq" data-act="itinAbrir">🧭 Preparar itinerario${v && v.itin && v.itin.revisado ? ' ✓' : ''}</button>` : ''}<button class="btn sec peq" data-act="verInf" data-k="${k}">👁 Ver</button><button class="btn peq" data-act="pdfInf" data-k="${k}">PDF</button><button class="btn peq" data-act="docInf" data-k="${k}">Word</button><button class="btn sec peq" data-act="printInf" data-k="${k}">🖨 Imprimir</button></div></div>`).join('')}</div>
+    ${panelAgente(v)}
     <div class="panel" style="margin-top:16px"><h3 style="margin-top:0">✍️ Sugerencias para el agente de viajes</h3><div class="sub">Lo que escribas aquí aparecerá en el informe para el agente (al verlo, imprimirlo o guardarlo en PDF o Word) en el apartado «Sugerencias del cliente».</div>
       <textarea id="sugAgente" data-sug="1" style="width:100%;min-height:90px;margin-top:8px" placeholder="Ej.: preferimos alojamiento cerca del centro, con parking; si hay oferta de última hora, avisadnos…">${esc(v.sugerenciaAgente || '')}</textarea></div>
     ${!aj().nombreContacto ? '<div class="info" style="margin-top:16px">💡 Añade tu nombre y teléfono en <a href="#" data-act="irAjustes">Ajustes</a> para que aparezcan en el informe para el agente de viajes.</div>' : ''}`;
 }
+// Elegir qué incluye el informe para la agencia (secciones, categorías del presupuesto y conceptos que se les pide gestionar)
+function panelAgente(v) {
+  const c = Calc.cfgAgente(v), its = Calc.unicos(v.items || []).filter(i => Calc.catVisible(v, i.cat));
+  const chk = (k, l, on) => `<label class="chip"><input type="checkbox" data-ag="${k}" ${on ? 'checked' : ''}>${esc(l)}</label>`;
+  const cats = Object.entries(Calc.CATS).filter(([k]) => !['combustible', 'publico'].includes(k));
+  return `<div class="panel" style="margin-top:16px"><h3 style="margin-top:0">⚙️ Qué incluir en el informe para el agente</h3>
+    <div class="sub">Marca lo que quieres que aparezca. Se guarda solo y afecta a Ver, PDF, Word e Imprimir del informe para el agente.</div>
+    <div class="sub" style="margin-top:10px"><b>Apartados</b></div><div class="chips">${Object.entries(Calc.SEC_AG).map(([k, l]) => chk('sec:' + k, l, c.sec[k])).join('')}</div>
+    <div class="sub" style="margin-top:10px"><b>Conceptos en el presupuesto orientativo</b></div><div class="chips">${cats.map(([k, l]) => chk('cat:' + k, l, c.cats.includes(k))).join('')}</div>
+    <div class="sub" style="margin-top:10px"><b>Gestiones que quieres que haga la agencia</b> (por ejemplo, comprar las entradas de Europa-Park: añádelas antes en la pestaña Actividades)</div>
+    ${its.length ? `<div class="chips">${its.map(i => chk('item:' + i.id, (Calc.CATS[i.cat] || '').split(' ')[0] + ' ' + i.concepto, c.items.includes(i.id))).join('')}</div>` : '<div class="sub">Aún no hay conceptos guardados.</div>'}</div>`;
+}
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.matches || !t.matches('input[data-ag]') || !viaje()) return;
+  const v = viaje(), c = Calc.cfgAgente(v), [tipo, k] = t.dataset.ag.split(/:(.+)/);
+  if (tipo === 'sec') c.sec[k] = t.checked;
+  else { const lst = tipo === 'cat' ? c.cats : c.items; const i = lst.indexOf(k); if (t.checked && i < 0) lst.push(k); if (!t.checked && i >= 0) lst.splice(i, 1); }
+  v.agenteCfg = c; await guardar();
+});
 const informe = k => Informes[k](viaje(), aj());
 const nombreArchivo = k => ({ resumen: 'Resumen', detallado: 'Itinerario detallado', agente: 'Solicitud agencia', equipaje: 'Lista de equipaje' }[k] + ' - ' + (viaje().nombre || 'viaje')).replace(/[\\/:*?"<>|]/g, '');
 // El informe detallado sigue el modelo del itinerario de Tragacete (itinerario.js)
@@ -788,7 +809,8 @@ ACT.restaurarEq = async () => { const v = viaje(); v.equipajeQuitados = []; awai
 
 function montarViaje() {
   const v = viaje(); if (!v) return;
-  if (S.tab === 'resumen') cargarTiempo(v);
+  if (S.tab === 'resumen') { cargarTiempo(v); Mas.montarDocsPais(v, 'docsPaisR'); }
+  if (S.tab === 'docs') Mas.montarDocsPais(v, 'docsPaisD');
   if (S.tab === 'guia') Mas.montarGuia(v);
   if (S.tab === 'reservas' && (v.items || []).some(i => i.cat === 'alojamiento' && i.estado === 'elegida') && v.controlPrecios !== hoy() && !S.ctrlAuto) { S.ctrlAuto = true; const b = document.querySelector('[data-act=comprobarPrecios]'); if (b && (!v.controlPrecios || (new Date(hoy()) - new Date(v.controlPrecios)) / 86400000 >= 2)) ACT.comprobarPrecios(b); }
   if (S.tab === 'ruta') setTimeout(() => pintarMapa(v), 30);
