@@ -322,6 +322,17 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     return `<div class="panel"><h3 style="margin-top:0">🎟️ Respuesta de Claude</h3>${out || '<div class="sub">La respuesta guardada no tiene esta sección.</div>'}<div class="acciones" style="margin-top:10px"><button class="btn sec peq" data-act="ccIr">Ir a «🤖 Pedir a Claude»</button></div></div>`;
   }
 
+  // Respuesta de Claude dentro de cada pestaña (Alojamiento, Vuelos, Actividades…): muestra las tablas de SU sección con Elegir/Opción
+  const TAB_SEC = { alojamiento: 'alojamiento', vuelos: 'vuelos', coche: 'coche', traslados: 'traslados', actividades: 'actividades', naturaleza: 'naturaleza', comida: 'comida', tematico: 'ideas', seguro: 'seguro', docs: 'docs' };
+  function panelTab(tabK) {
+    const k = TAB_SEC[tabK]; if (!k) return '';
+    const v = viaje(), r = R(v), sec = SECC.find(x => x.k === k);
+    if (!r) return `<div class="panel" style="border-color:var(--naranja)"><div class="sub">🤖 Aquí aparecerán las opciones de Claude para esta pestaña cuando pegues su respuesta en <a href="#" data-act="ccIr">«Pedir a Claude»</a>.</div></div>`;
+    const bl = parse(r.texto); let out = '';
+    bl.forEach((b, bi) => { if (b.tipo !== k) return; if (b.kind === 'titulo') out += `<h3 style="margin:10px 0 4px">${inline(b.titulo)}</h3>`; else if (b.kind === 'texto') out += mdTexto(b.md); else out += (b.sub ? `<div style="margin:10px 0 4px"><b>${inline(b.sub)}</b></div>` : '') + tabla(b, bi, v, sec); });
+    return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🤖 Última respuesta de Claude · ${new Date(r.fecha).toLocaleString('es-ES')}</h3>${out || '<div class="sub">La respuesta guardada no trae esta sección. Márcala en «Pedir a Claude» y vuelve a pedirla.</div>'}<div class="acciones" style="margin-top:10px"><button class="btn sec peq" data-act="ccIr">Ir a «Pedir a Claude»</button></div></div>`;
+  }
+
   // ---------- Acciones
   ACT.ccIr = () => { S.tab = 'claude'; render(); };
   ACT.ccSel = async el => { const v = viaje(); v.claudeSel = v.claudeSel || {}; v.claudeSel[el.dataset.k] = !!el.checked; await guardar(); render(); };
@@ -362,6 +373,6 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
 
   // Un solo sitio para pedir cosas a Claude (pestaña «Pedir a Claude»): ya no hay avisos ni botones sueltos en las demás pestañas
   const pista = () => '';
-  return { tab, pista, md: mdTexto, peticion, peticionChollos, seccionGuardada, parse, itemDeFila, parseEur, SECC };
+  return { tab, pista, md: mdTexto, peticion, peticionChollos, seccionGuardada, panelTab, parse, itemDeFila, parseEur, SECC };
 })();
 window.ClaudeCopia = ClaudeCopia;
