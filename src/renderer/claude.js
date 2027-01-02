@@ -360,7 +360,9 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     const b = parse(r.texto)[+el.dataset.b], sec = b && SECC.find(s => s.k === b.tipo), f = b && b.filas[+el.dataset.r]; if (!sec || !f) return;
     const key = el.dataset.b + '|' + el.dataset.r; v.items = v.items || [];
     let it = r.anadidos[key] && v.items.find(x => x.id === r.anadidos[key]);
-    if (!it) { it = itemDeFila(sec, b, f, v); v.items.push(it); r.anadidos[key] = it.id; }
+    const nuevo = !it; if (nuevo) it = itemDeFila(sec, b, f, v);
+    if (el.dataset.e === 'elegida' && !(it.estado === 'elegida' || it.estado === 'reservada') && !(await resolverEleccion(v, it))) return;
+    if (nuevo) { v.items.push(it); r.anadidos[key] = it.id; }
     it.estado = el.dataset.e;
     if (it.estado === 'elegida' && it.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x !== it && x.estado === 'elegida' && (x.parada == null || x.parada === it.parada)).forEach(x => { x.estado = 'opcion'; });
     await guardar(); render();

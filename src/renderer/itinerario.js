@@ -120,6 +120,19 @@
   function textoAct(i) {
     return [i.direccion, i.telefono && 'Tel. ' + i.telefono, +i.precio ? 'Precio: ' + eur0(Calc.itemTotal(i, viaje() || {})) : '', i.notas, i.estado === 'reservada' ? 'Entradas compradas.' : 'Compra las entradas o confirma horario.'].filter(Boolean).join('. ').replace(/\.\./g, '.');
   }
+  // Horas de vuelo/tren elegidos: «08:30 – 11:05», «Ida 08:30 – 11:05 · Vuelta 18:00 – 20:40» o un vuelo suelto con la fecha de vuelta
+  const parHora = t => { const m = /(\d{1,2})[:.h](\d{2})\s*[–-]\s*(\d{1,2})[:.h](\d{2})/.exec(String(t || '')); return m ? { sal: +m[1] * 60 + +m[2], lle: +m[3] * 60 + +m[4] } : null; };
+  function tramosTr(v, lst) {
+    const out = {};
+    for (const it of lst) {
+      const txt = String(it.hora || ''), i = txt.search(/vuelta/i), a = i >= 0 ? txt.slice(0, i) : txt, b = i >= 0 ? txt.slice(i) : '';
+      if (it.fecha && it.fecha === v.vuelta && it.fecha !== v.ida) { const q = parHora(txt); if (q && !out.vuelta) { out.vuelta = q; out.vueltaIt = it; } continue; }
+      const q = parHora(a); if (q && !out.ida) { out.ida = q; out.idaIt = it; }
+      const w = parHora(b) || (() => { const n = /Vuelta[^\d]*\d{4}-\d{2}-\d{2}\s*(\d{1,2}[:.h]\d{2}\s*[–-]\s*\d{1,2}[:.h]\d{2})/i.exec(it.notas || ''); return n ? parHora(n[1]) : null; })();
+      if (w && !out.vuelta) { out.vuelta = w; out.vueltaIt = it; }
+    }
+    return out;
+  }
   function proponer(v) {
     const d = datos(v), ds = dias(v), out = {};
     const k = Calc.kmIdaVuelta(v), tramos = (v.ruta && v.ruta.tramos) || [], ps = Calc.paradas(v);
@@ -133,12 +146,18 @@
     const add = (dia, e) => { if (fijos.has(dia)) fijos.get(dia).push(Object.assign({ id: uid() }, e)); };
     // Actividades y excursiones: con fecha y hora van fijas; con fecha, flexibles; sin fecha, se reparten
     for (const e of exc) { const ev = { tipo: 'excursion', titulo: e.titulo, texto: textoExc(e), dur: parseDur(e.duracion, 120) + (e.minDesde ? 2 * e.minDesde : 0), ref: 'exc:' + e.id }; if (e.fecha && flex.has(e.fecha)) flex.get(e.fecha).push(ev); else sinDia.push(ev); }
+    const diaLleno = new Set();
     for (const a of acts) {
-      const ev = { tipo: 'actividad', titulo: a.concepto, texto: textoAct(a), dur: parseDur(a.duracion, 90), ref: 'item:' + a.id };
-      const hi = aMin(a.hora);
-      if (a.fecha && fijos.has(a.fecha) && hi != null) add(a.fecha, Object.assign(ev, { ini: hi, fin: hi + ev.dur }));
-      else if (a.fecha && flex.has(a.fecha)) flex.get(a.fecha).push(ev); else sinDia.push(ev);
+      const fin = a.fechaFin && a.fecha && a.fechaFin > a.fecha ? a.fechaFin : a.fecha, dd = a.fecha ? ds.filter(x => x >= a.fecha && x <= fin) : [];
+      const pr = parHora(a.hora), hi = pr ? pr.sal : aMin(a.hora), dur = pr && pr.lle > pr.sal ? pr.lle - pr.sal : dd.length > 1 ? 480 : parseDur(a.duracion, 90);
+      if (!dd.length) { sinDia.push({ tipo: 'actividad', titulo: a.concepto, texto: textoAct(a), dur, ref: 'item:' + a.id }); continue; }
+      dd.forEach((dia, n) => {
+        const ev = { tipo: 'actividad', titulo: a.concepto + (dd.length > 1 ? ` (día ${n + 1} de ${dd.length})` : ''), texto: (pr ? 'Horario: ' + aHora(pr.sal) + ' – ' + aHora(pr.lle) + '. ' : '') + textoAct(a) + (dd.length > 1 ? ' Entrada válida para ' + dd.length + ' días.' : ''), dur, ref: 'item:' + a.id };
+        if (dur >= 360) diaLleno.add(dia);
+        if (hi != null) add(dia, Object.assign(ev, { ini: hi, fin: hi + dur })); else flex.get(dia).push(ev);
+      });
     }
+    const lstTr = v.transporte === 'avion' ? vuelos : ['tren', 'ave'].includes(v.transporte) ? trenes : [], tt = tramosTr(v, lstTr);
     const salida = aMin(d.salidaHora) ?? 480, vuelta = aMin(d.vueltaHora) ?? 960;
     const ci = aMin(d.checkin) ?? 960, co = aMin(d.checkout) ?? 720;
     const hDes = aMin(d.desayunoHora) ?? 540, hCom = aMin(d.comidaHora) ?? 840, hCen = aMin(d.cenaHora) ?? 1260;
@@ -148,13 +167,13 @@
       let t0 = hDes + 60, t1 = 20 * 60;
       if (primero) {
         if (v.transporte === 'avion' || ['tren', 'ave'].includes(v.transporte)) {
-          const tr = (v.transporte === 'avion' ? vuelos : trenes)[0], hs = tr && /(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/.exec(tr.hora || '');
+          const tr = tt.idaIt || lstTr[0], hs = tt.ida ? [null, aHora(tt.ida.sal), aHora(tt.ida.lle)] : null;
           const sal = hs ? aMin(hs[1]) : salida + 150, lle = hs ? aMin(hs[2]) : sal + (v.transporte === 'avion' && window.Vuelo && Vuelo.tiempoVuelo(v) ? Vuelo.tiempoVuelo(v).min : 150);
           const ts = trasl('salida'), antel = v.transporte === 'avion' ? 120 : 30, ida = ts ? Math.round(ts.o.min || 30) : 40;
           add(dia, { tipo: 'trayecto', ini: redondea(sal - antel - ida), titulo: 'Salida de ' + (d.salidaLugar || 'casa') + ' hacia ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación'), texto: (ts ? ts.o.nombre.replace(/^\S+\s(?=\p{L})/u, '') + ', unos ' + durTxt(ts.o.min || 30) + '. ' : '') + 'Conviene llegar ' + (v.transporte === 'avion' ? '2 horas antes del vuelo' : '30 minutos antes del tren') + '.' });
           add(dia, { tipo: 'trayecto', ini: sal, fin: lle, titulo: (tr ? tr.concepto : v.transporte === 'avion' ? 'Vuelo' : 'Tren') + (hs ? '' : ' (hora por confirmar)'), texto: [tr && tr.proveedor, window.Vuelo && v.transporte === 'avion' && Vuelo.textoVuelo(v).replace(/^✈️\s*/, ''), tr && tr.notas].filter(Boolean).join('. ') });
           const tl = trasl('llegada'), mt = tl ? Math.round(tl.o.min || 30) : 40;
-          add(dia, { tipo: 'trayecto', ini: lle + 20, fin: lle + 20 + mt, titulo: 'Traslado al alojamiento', texto: tl ? tl.o.nombre.replace(/^\S+\s(?=\p{L})/u, '') + ': unos ' + durTxt(tl.o.min || 30) + (tl.t.km ? ' (' + tl.t.km.toFixed(1) + ' km)' : '') + '.' : 'Calcula el traslado en la pestaña Traslados.' });
+          add(dia, { tipo: 'trayecto', ini: lle + 20, fin: lle + 20 + mt, titulo: 'Traslado al alojamiento', texto: 'Llegada aproximada al alojamiento sobre las ' + aHora(redondea(lle + 20 + mt)) + '. ' + (tl ? tl.o.nombre.replace(/^\S+\s(?=\p{L})/u, '') + ': unos ' + durTxt(tl.o.min || 30) + (tl.t.km ? ' (' + tl.t.km.toFixed(1) + ' km)' : '') + '.' : 'Calcula el traslado en la pestaña Traslados.') });
           t0 = lle + 30 + mt;
         } else {
           const minIda = (k && k.minIda) || (tramos[0] && tramos[0].min) || 0, kmIda = k ? Math.round(k.ida) : 0;
@@ -194,19 +213,26 @@
         checkins[dia] = ({ tipo: 'hotel', ini: ci, titulo: 'Check-in en ' + al.concepto, texto: c + '. Entrada desde las ' + aHora(ci) + ' (confírmalo).' + (ninosTxt(d) ? ' Confirma las camas para ' + ninosTxt(d) + '.' : '') + (al.estado !== 'reservada' ? ' Aún no está reservado.' : ''), dur: 30 });
       }
       // Regreso
+      let finVuelta = null;
       if (ultimo) {
         if (v.transporte === 'avion' || ['tren', 'ave'].includes(v.transporte)) {
-          add(dia, { tipo: 'trayecto', ini: vuelta, titulo: 'Hacia ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ' y vuelta a casa', texto: 'Ajusta la hora con la de tu ' + (v.transporte === 'avion' ? 'vuelo' : 'tren') + ' de vuelta.' });
+          if (tt.vuelta) {
+            const av = v.transporte === 'avion', antel = av ? 120 : 30, tl = trasl('llegada'), ts = trasl('salida'), mt = tl ? Math.round(tl.o.min || 30) : 40, ini = redondea(tt.vuelta.sal - antel - mt);
+            add(dia, { tipo: 'trayecto', corte: true, ini, titulo: 'Salida del alojamiento hacia ' + (av ? 'el aeropuerto' : 'la estación'), texto: (tl ? tl.o.nombre.replace(/^\S+\s(?=\p{L})/u, '') + ', unos ' + durTxt(mt) + '. ' : '') + 'Llegada recomendada ' + (av ? '2 horas antes del vuelo' : '30 minutos antes del tren') + ' (' + aHora(tt.vuelta.sal - antel) + ').' });
+            add(dia, { tipo: 'trayecto', ini: tt.vuelta.sal, fin: tt.vuelta.lle, titulo: ((tt.vueltaIt && tt.vueltaIt.concepto) || (av ? 'Vuelo' : 'Tren')) + ' (vuelta)', texto: [tt.vueltaIt && tt.vueltaIt.proveedor, tt.vueltaIt && tt.vueltaIt.notas].filter(Boolean).join('. ') });
+            add(dia, { tipo: 'llegada', ini: redondea(tt.vuelta.lle + 30), dur: 1, aprox: true, titulo: 'Llegada a ' + (d.salidaLugar || 'casa'), texto: 'Llegada aproximada' + (ts ? ' tras ' + durTxt(ts.o.min || 30) + ' de traslado' : '') + ' hacia las ' + aHora(redondea(tt.vuelta.lle + 30 + (ts ? Math.round(ts.o.min || 30) : 40))) + '.' });
+            finVuelta = ini;
+          } else add(dia, { tipo: 'trayecto', ini: vuelta, titulo: 'Hacia ' + (v.transporte === 'avion' ? 'el aeropuerto' : 'la estación') + ' y vuelta a casa', texto: 'Ajusta la hora con la de tu ' + (v.transporte === 'avion' ? 'vuelo' : 'tren') + ' de vuelta (elige el vuelo de vuelta en la pestaña Vuelos para que se rellene solo).' });
         } else {
           const mv = (k && k.minVuelta) || (tramos.length > 1 ? tramos[tramos.length - 1].min : (k && k.minIda) || 0);
           add(dia, { tipo: 'trayecto', ini: vuelta, fin: mv ? redondea(vuelta + mv) : null, titulo: 'Regreso a ' + (d.salidaLugar || v.origen || 'casa'), texto: (mv ? 'Unos ' + (k && k.vuelve ? Math.round(k.vuelta) + ' km, ' : '') + durTxt(mv) + ' de viaje. Llegada a casa hacia las ' + aHora(redondea(vuelta + mv)) + '.' : 'Vuelta a casa.') + ' Si el día se estropea, adelanta la salida y recorta las paradas.' });
         }
-        t1 = vuelta - 15;
+        t1 = (finVuelta != null ? finVuelta : vuelta) - 15;
       }
       inicioDia[dia] = t0; finDia[dia] = t1;
     });
     // Lo que no tiene día: a los días con menos planes (sin contar el de llegada si es tarde)
-    for (const ev of sinDia) { const cand = ds.slice().sort((a, b) => flex.get(a).length - flex.get(b).length || (finDia[b] - inicioDia[b]) - (finDia[a] - inicioDia[a])); if (cand[0]) flex.get(cand[0]).push(ev); }
+    for (const ev of sinDia) { const libres = ds.filter(x => !diaLleno.has(x)), cand = (libres.length ? libres : ds).slice().sort((a, b) => flex.get(a).length - flex.get(b).length || (finDia[b] - inicioDia[b]) - (finDia[a] - inicioDia[a])); if (cand[0]) flex.get(cand[0]).push(ev); }
     // Coloca lo flexible en los huecos libres del día
     for (const dia of ds) {
       const ocup = fijos.get(dia).map(e => [e.ini, e.fin || e.hasta || e.ini + (e.dur || 30)]).sort((a, b) => a[0] - b[0]);
@@ -232,6 +258,7 @@
       const marg = [];
       let ocupado = 0;
       for (let i = 0; i < evs.length - 1; i++) {
+        if (evs[i].corte) break;
         ocupado = Math.max(ocupado, evs[i].fin || evs[i].hasta || evs[i].ini + (evs[i].tipo === 'hotel' ? 30 : 15));
         const fin = ocupado, sig = evs[i + 1].ini;
         if (sig - fin >= 90 && fin >= 9 * 60 && sig <= 21 * 60) marg.push({ id: uid(), tipo: 'margen', ini: redondea(fin + 10, 15), fin: redondea(sig - 10, 15), titulo: 'Tiempo libre', texto: 'Paseo por ' + ((alojDe(v, dia) && alojDe(v, dia).localidad) || destinos(v)[0] || 'la zona') + ', descanso o una visita de las ideas de “Qué ver”.' });

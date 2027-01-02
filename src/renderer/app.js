@@ -36,6 +36,28 @@ function confirmar(texto) {
   });
 }
 
+// Al elegir/reservar algo que solo puede haber una vez (vuelo de la misma fecha, alojamiento de la misma parada, coche, seguro…)
+// avisa de que ya hay otro elegido y deja quitarlo, mantener los dos o cancelar. Devuelve false si se cancela.
+const ELEG = i => i.estado === 'elegida' || i.estado === 'reservada';
+function conflictosEleccion(v, it) {
+  const otros = (v.items || []).filter(x => x !== it && x.id !== it.id && x.cat === it.cat && ELEG(x));
+  const fechas = x => [x.fecha, x.fechaFin].filter(Boolean);
+  if (['coche', 'seguro'].includes(it.cat)) return otros;
+  if (it.cat === 'alojamiento') return otros.filter(x => (x.parada ?? null) === (it.parada ?? null));
+  if (['vuelo', 'tren'].includes(it.cat)) return otros.filter(x => { const a = fechas(x), b = fechas(it); return (!a.length && !b.length) || a.some(f => b.includes(f)); });
+  return [];
+}
+async function resolverEleccion(v, it) {
+  const otros = conflictosEleccion(v, it); if (!otros.length) return true;
+  const nom = { vuelo: 'vuelo', tren: 'tren', alojamiento: 'alojamiento', coche: 'coche de alquiler', seguro: 'seguro' }[it.cat] || 'concepto';
+  const lista = otros.map(x => `<li><b>${esc(x.concepto)}</b>${x.fecha ? ' · ' + esc(x.fecha) : ''} · ${Calc.eur(Calc.itemTotal(x, v))}${x.estado === 'reservada' ? ' <span class="etiqueta ambar">ya reservado</span>' : ''}</li>`).join('');
+  return new Promise(res => {
+    const m = modal(`<h2>Ya tienes un ${nom} elegido</h2><p>Si eliges también «<b>${esc(it.concepto || 'esta opción')}</b>», el presupuesto sumará los dos:</p><ul>${lista}</ul>
+      <div class="acciones" style="justify-content:flex-end;margin-top:18px;flex-wrap:wrap"><button class="btn sec" data-r="c">Cancelar</button><button class="btn sec" data-r="2">Mantener los dos</button><button class="btn" data-r="1">Quitar el anterior y elegir este</button></div>`);
+    m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { m.remove(); if (b.dataset.r === '1') otros.forEach(x => { x.estado = 'opcion'; }); res(b.dataset.r !== 'c'); });
+  });
+}
+
 // ------------------------------------------------------------------ Navegación
 function ir(vista, extra = {}) { Object.assign(S, { vista }, extra); render(); }
 document.getElementById('nav').addEventListener('click', e => {
@@ -573,7 +595,9 @@ function tablaItems(v, items) {
 }
 document.addEventListener('change', async e => {
   const s = e.target.closest('[data-estado]'); if (!s) return;
-  const v = viaje(), it = v.items.find(i => i.id === s.dataset.estado); it.estado = s.value; await guardar(); render();
+  const v = viaje(), it = v.items.find(i => i.id === s.dataset.estado);
+  if (['elegida', 'reservada'].includes(s.value) && !ELEG(it) && !(await resolverEleccion(v, it))) return render();
+  it.estado = s.value; await guardar(); render();
   if (it.cat === 'alojamiento' && it.estado !== 'opcion' && (v.excursiones || []).length) { await Plan.recalcularExcursiones(v); render(); }
 });
 
@@ -604,7 +628,8 @@ function formItem(it, titulo) {
     <div class="campo"><label class="titulo">Precio</label><div class="fila" style="gap:6px"><input type="number" name="precioOrig" step="0.01" min="0" value="${it.moneda && it.moneda !== 'EUR' ? (it.precioOrig ?? '') : (it.precio ?? '')}" style="flex:2"><select name="moneda" style="flex:1">${Object.entries(MONEDAS).map(([k, l]) => `<option value="${k}" ${(it.moneda || 'EUR') === k ? 'selected' : ''}>${k} · ${l}</option>`).join('')}</select></div><div class="ayuda" id="cambioTxt">${it.moneda && it.moneda !== 'EUR' ? '≈ ' + Calc.eur(+it.precio) + ' (1 ' + it.moneda + ' = ' + (+it.tasa || 0).toFixed(4) + ' €)' : 'En euros. Si eliges otra moneda, la app lo pasa a euros con el cambio del día.'}</div></div>
     <div class="campo"><label class="titulo">El precio es…</label><select name="modo">${Object.entries(Calc.MODOS).map(([k, l]) => `<option value="${k}" ${it.modo === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="campo"><label class="titulo">Fecha (opcional)</label><input type="date" name="fecha" value="${it.fecha || ''}"></div>
-    <div class="campo"><label class="titulo">Hora (salida-llegada)</label><input type="text" name="hora" value="${esc(it.hora || '')}" placeholder="08:30 – 11:05, directo"></div>
+    <div class="campo"><label class="titulo">Hasta el día (si ocupa varios)</label><input type="date" name="fechaFin" value="${it.fechaFin || ''}"><div class="ayuda">Ej.: entradas de 2 días: pon aquí el último día.</div></div>
+    <div class="campo"><label class="titulo">Hora o horario</label><input type="text" name="hora" value="${esc(it.hora || '')}" placeholder="Vuelo: 08:30 – 11:05 · Parque: 10:00 – 19:00"></div>
     <div class="campo completo"><label class="titulo">➕ Costes aparte (no incluidos en el precio)</label><textarea name="extrasTxt" rows="2" placeholder="Uno por línea: concepto: importe. Ej.: Parking Europa-Park: 10">${esc(Calc.extrasAtexto(it))}</textarea><div class="ayuda">Se suman al precio de este concepto y al total del viaje (parking, consigna, tasas, suplementos…).</div></div>
     <div class="campo completo"><label class="titulo">Notas</label><textarea name="notas" placeholder="Cancelación gratis, asientos juntos, seguro incluido, código de cupón…">${esc(it.notas || '')}</textarea></div>
   </form><div class="acciones" style="justify-content:flex-end;margin-top:16px"><button class="btn sec" data-r="0">Cancelar</button><button class="btn" data-r="1">💾 Guardar</button></div>`);
@@ -629,6 +654,7 @@ function formItem(it, titulo) {
       d.notas = [String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(), nota].filter(Boolean).join(' · ');
     } else { d.precio = +d.precioOrig; d.moneda = 'EUR'; delete d.precioOrig; delete it.precioOrig; delete it.tasa; d.notas = String(d.notas || '').replace(/\s*·?\s*Precio original:[^·]*/g, '').trim(); }
     it.extras = Calc.extrasDeTexto(d.extrasTxt); delete d.extrasTxt;
+    const v0 = viaje(); if (['elegida', 'reservada'].includes(d.estado) && !(ELEG(it) && it.cat === d.cat) && !(await resolverEleccion(v0, Object.assign({}, it, d)))) return;
     Object.assign(it, d, { precio: +d.precio });
     if (+it.precio) { it.precioPendiente = false; it.notas = String(it.notas || '').replace(/\s*·?\s*Precio pendiente de consultar/i, '').trim(); }
     const v = viaje(); v.items = v.items || [];
@@ -681,6 +707,7 @@ ACT.segAnadir = async () => {
   const v = viaje(), pr = +$('#segPrecio').value;
   if (!(pr > 0)) return toast('⚠️ Escribe el importe aproximado del seguro');
   v.items = v.items || [];
+  if (!(await resolverEleccion(v, { cat: 'seguro', concepto: ($('#segConcepto').value || '').trim() || 'Seguro de viaje' }))) return;
   v.items.push({ id: uid(), cat: 'seguro', estado: 'elegida', modo: 'total', concepto: ($('#segConcepto').value || '').trim() || 'Seguro de viaje', proveedor: '', url: '', precio: pr, moneda: 'EUR', notas: 'Importe aproximado' });
   await guardar(); render(); toast('✅ Seguro añadido al presupuesto: ' + Calc.eur(pr));
 };

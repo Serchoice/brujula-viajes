@@ -297,6 +297,7 @@ ACT.autoAprobar = async el => {
   const previo = v.items.find(x => x.cat === i.cat && normN(x.concepto).trim() === normN(i.nombre).trim() && (i.cat === 'alojamiento' || (x.fecha || '') === (i.fecha || '')));
   if (previo) {
     // Ya estaba en el viaje: se actualiza en lugar de duplicarlo
+    if (el.dataset.elegir && !ELEG(previo) && !(await resolverEleccion(v, previo))) { el.disabled = false; return; }
     Object.assign(previo, { estado: el.dataset.elegir ? (previo.estado === 'reservada' ? 'reservada' : 'elegida') : previo.estado, precio: i.precio ?? previo.precio, telefono: i.telefono || previo.telefono, direccion: i.direccion || previo.direccion, lat: i.lat ?? previo.lat, lon: i.lon ?? previo.lon, url: i.url || previo.url, ofertas: i.ofertas || previo.ofertas });
     if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x !== previo && x.estado === 'elegida' && (x.parada == null || x.parada === previo.parada)).forEach(x => { x.estado = 'opcion'; });
     i.itemId = previo.id; i.aprobado = true; await guardar(); toast(el.dataset.elegir ? '⭐ Ya estaba en tu viaje: marcado como elegido' : 'Ya estaba en tu viaje'); render();
@@ -304,6 +305,7 @@ ACT.autoAprobar = async el => {
     return;
   }
   const multi = (v.destinos || []).filter(Boolean).length > 1, par = multi && i.cat === 'alojamiento' ? Calc.paradas(v)[S.destSel || 0] : null;
+  if (el.dataset.elegir && !(await resolverEleccion(v, { cat: i.cat, concepto: i.nombre, fecha: i.fecha || '', fechaFin: i.fechaFin || '', parada: par ? par.i : null }))) { el.disabled = false; return; }
   if (el.dataset.elegir && i.cat === 'alojamiento') v.items.filter(x => x.cat === 'alojamiento' && x.estado === 'elegida' && (!multi || x.parada === (S.destSel || 0))).forEach(x => { x.estado = 'opcion'; });
   const nuevoId = uid(); i.itemId = nuevoId;
   v.items.push({ id: nuevoId, ofertas: i.ofertas, duracionMin: i.duracionMin, vueloMin: i.vueloMin, cat: i.cat, estado: el.dataset.elegir ? 'elegida' : 'opcion', modo: i.modo || 'total', concepto: i.nombre, proveedor: i.proveedor || r.fuente, url: i.url || '', precio: i.precio || 0,

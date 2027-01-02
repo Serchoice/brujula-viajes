@@ -242,11 +242,11 @@ function pedirPrecioAlquiler(v) {
       <div class="campo"><label class="titulo">Precio total (€)</label><input type="number" name="precio" min="0" step="0.01" placeholder="Ej.: 378"></div></form>
       <div class="acciones" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-r="0">Ahora no</button><button class="btn" data-r="1">💾 Guardar precio</button></div>`);
     m.querySelector('[data-r="0"]').onclick = () => { m.remove(); res(false); };
-    m.querySelector('[data-r="1"]').onclick = () => {
+    m.querySelector('[data-r="1"]').onclick = async () => {
       const f = m.querySelector('#fAlq'), p = +f.precio.value;
       if (!(p > 0)) return toast('⚠️ Escribe el precio total');
       if (a) Object.assign(a, { precio: p, modo: 'total', precioPendiente: false, notas: String(a.notas || '').replace(/\s*·?\s*Precio pendiente de consultar/i, '').trim() });
-      else v.items.push({ id: uid(), cat: 'coche', estado: 'elegida', modo: 'total', concepto: (f.concepto.value || '').trim() || 'Coche de alquiler', proveedor: '', url: '', precio: p, notas: '' });
+      else { if (!(await resolverEleccion(v, { cat: 'coche', concepto: (f.concepto.value || '').trim() || 'Coche de alquiler' }))) return; v.items.push({ id: uid(), cat: 'coche', estado: 'elegida', modo: 'total', concepto: (f.concepto.value || '').trim() || 'Coche de alquiler', proveedor: '', url: '', precio: p, notas: '' }); }
       m.remove(); res(true);
     };
   });

@@ -43,7 +43,7 @@ const Mas = (() => {
       ${hechas.length ? `<div class="panel"><h3 style="margin-top:0">🎉 Ya reservado</h3>${tabla(hechas, 'Reservado')}</div>` : ''}`;
   }
   ACT.resAbrir = el => { const it = (viaje().items || []).find(i => i.id === el.dataset.id); if (it && it.url) ACT.abrir({ dataset: { url: it.url, titulo: it.concepto } }); else toast('Esta opción no tiene enlace: edítala y añade la web de reserva.'); };
-  ACT.resEstado = async el => { const it = viaje().items.find(i => i.id === el.dataset.id); if (!it) return; it.estado = el.dataset.e; await guardar(); render(); };
+  ACT.resEstado = async el => { const it = viaje().items.find(i => i.id === el.dataset.id); if (!it) return; if (['elegida', 'reservada'].includes(el.dataset.e) && !ELEG(it) && !(await resolverEleccion(viaje(), it))) return render(); it.estado = el.dataset.e; await guardar(); render(); };
   document.addEventListener('change', async e => {
     const c = e.target.dataset && e.target.dataset.res; if (!c) return;
     const it = (viaje().items || []).find(i => i.id === e.target.dataset.id); if (!it) return;
