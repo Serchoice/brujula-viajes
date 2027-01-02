@@ -28,7 +28,7 @@ window.Material = (() => {
   function txtApuntes(v) {
     const ap = (v.apuntes || []).filter(a => a.incl !== false); if (!ap.length) return '';
     const res = v.apuntesResumen && v.apuntesResumen.texto;
-    const cuerpo = res ? `Resumen que ya hizo Claude de mis apuntes:\n${res.slice(0, 5000).replace(/^#{1,3} /gm, '#### ')}` : ap.map(a => `### ${a.titulo}${a.url ? ' (' + a.url + ')' : ''}\n${a.texto.slice(0, Math.max(800, Math.floor(8000 / ap.length)))}`).join('\n\n');
+    const cuerpo = res ? `Resumen que ya hizo Claude de mis apuntes:\n${res.slice(0, 5000).replace(/^#{1,3} /gm, '#### ')}` : ap.map(a => `### ${a.titulo}${a.url ? ' (' + a.url + ')' : ''}\n${a.texto.slice(0, Math.max(800, Math.floor(16000 / ap.length)))}`).join('\n\n');
     return `## MIS APUNTES Y TRANSCRIPCIONES (vídeos y webs que he visto sobre este viaje)
 Fuentes: ${ap.map(a => a.titulo).join('; ')}.
 ${cuerpo}
@@ -86,17 +86,14 @@ ${docTexto(v)}`;
   function panelApuntes(v) {
     const ap = v.apuntes || [], rs = v.apuntesResumen;
     return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">📝 Apuntes y transcripciones</h3>
-      <div class="sub">Pega aquí lo que saques de vídeos (la transcripción o los subtítulos copiados), webs, foros o mensajes. La app lo guarda en este viaje, <b>le pide a Claude un resumen</b> (lugares, consejos, precios, advertencias) y lo añade a «🤖 Pedir a Claude».</div>
+      <div class="sub">Pega aquí lo que saques de vídeos (la transcripción o los subtítulos copiados), webs, foros o mensajes. La app lo guarda en este viaje, <b>lo añade a «🤖 Pedir a Claude»</b> para que Claude lo use al buscar (lugares, consejos, precios, advertencias).</div>
       <div class="form" id="fApunte" style="margin-top:10px"><div class="campo"><label class="titulo">Título (por ejemplo «Vídeo Selva Negra de Fulanita»)</label><input type="text" name="titulo" placeholder="De dónde viene"></div>
       <div class="campo"><label class="titulo">Enlace (opcional)</label><input type="text" name="url" placeholder="https://…"></div>
       <div class="campo" style="grid-column:1/-1"><label class="titulo">Texto pegado</label><textarea name="texto" rows="6" placeholder="Pega aquí la transcripción o el texto…"></textarea></div></div>
       <div class="acciones" style="margin-top:8px"><button class="btn" data-act="apAsistente">➕ Pegar transcripciones una a una</button><button class="btn borde" data-act="apGuardar">💾 Guardar este apunte</button></div>
       ${ap.length ? `<div style="margin-top:14px"><b>Guardados (${ap.length})</b>${ap.map(a => `<div class="fila" style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--borde,#444)"><label style="flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="apIncl" data-id="${a.id}" ${a.incl !== false ? 'checked' : ''}> <b>${esc(a.titulo)}</b> <span class="sub" style="font-size:12px">${a.texto.length.toLocaleString('es-ES')} caracteres</span></label>${a.url ? `<button class="btn sec peq" data-act="abrir" data-url="${esc(a.url)}" data-titulo="${esc(a.titulo)}">🔗</button>` : ''}<button class="btn sec peq" data-act="apQuitar" data-id="${a.id}">✕</button></div>`).join('')}</div>
-      ${v.apuntesDoc ? `<div class="sub" style="margin-top:10px">📄 Documento de transcripciones (${v.apuntesDoc.n} fuentes, ${new Date(v.apuntesDoc.fecha).toLocaleString('es-ES')}) <button class="btn sec peq" data-act="apAbrirDoc">Abrir documento</button></div>` : ''}<div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="apResumen" data-abrir="1">🤖 Pedir resumen a Claude</button><button class="btn borde" data-act="apResumen">Solo copiar la petición</button></div>
-      <details style="margin-top:10px" ${rs ? '' : 'open'}><summary style="cursor:pointer"><b>Resumen de Claude</b>${rs ? ' · guardado el ' + new Date(rs.fecha).toLocaleString('es-ES') : ''}</summary>
-        <textarea id="apResp" rows="4" style="width:100%;margin-top:8px" placeholder="Pega aquí la respuesta de Claude…"></textarea>
-        <div class="acciones" style="margin-top:8px"><button class="btn" data-act="apGuardarResumen">💾 Guardar resumen</button>${rs ? '<button class="btn sec" data-act="apBorrarResumen">Quitar el resumen</button>' : ''}</div></details>
-      ${rs ? `<div style="margin-top:10px">${ClaudeCopia.md(rs.texto)}</div>` : ''}` : ''}</div>`;
+      ${v.apuntesDoc ? `<div class="sub" style="margin-top:10px">📄 Documento de transcripciones (${v.apuntesDoc.n} fuentes, ${new Date(v.apuntesDoc.fecha).toLocaleString('es-ES')}) <button class="btn sec peq" data-act="apAbrirDoc">Abrir documento</button></div>` : ''}<div class="info" style="margin-top:12px">🤖 Estos apuntes ya van incluidos en la petición única de <a href="#" data-act="ccIr">«Pedir a Claude»</a> (casilla «Mi material y apuntes»): no hace falta pedir nada aparte.</div>
+      ${rs ? `<div style="margin-top:10px"><b>Resumen antiguo guardado</b> <button class="btn sec peq" data-act="apBorrarResumen">Quitar</button>${ClaudeCopia.md(rs.texto)}</div>` : ''}` : ''}</div>`;
   }
 
   function tab(v) {
@@ -164,13 +161,12 @@ ${docTexto(v)}`;
     const ap = (v.apuntes || []).filter(a => a.incl !== false);
     try { const ruta = await bridge.materialGuardarDoc('Transcripciones - ' + (v.nombre || 'viaje'), docTexto(v)); v.apuntesDoc = { ruta, fecha: new Date().toISOString(), n: ap.length }; await guardar(); } catch (e) { /* el documento es opcional */ }
     delete v.apuntesResumen; await guardar(); render();
-    toast('📄 Documento hecho con ' + ap.length + ' transcripciones. Abriendo Claude…', 6000);
-    await ACT.apResumen({ dataset: { abrir: '1' } });
+    toast('📄 Documento hecho con ' + ap.length + ' transcripciones. Ya va incluido en «Pedir a Claude»: ve allí y pulsa el botón único.', 8000);
   }
   ACT.apAbrirDoc = async () => { const e = await bridge.materialAbrirDoc((viaje().apuntesDoc || {}).ruta); if (e) toast('⚠️ ' + e); };
   ACT.apQuitar = async el => { const v = viaje(); v.apuntes = (v.apuntes || []).filter(a => a.id !== el.dataset.id); await guardar(); render(); };
   ACT.apIncl = async el => { const a = (viaje().apuntes || []).find(x => x.id === el.dataset.id); if (a) { a.incl = !!el.checked; await guardar(); } };
-  ACT.apResumen = async el => {
+  ACT.apResumen = async el => { // (ya no hay botón propio; se conserva por si algo antiguo lo llama)
     const t = peticionResumen(viaje());
     if (!el.dataset.abrir) { await bridge.copy(t); return toast('📋 Copiado. Pégalo en Claude con Ctrl+V.', 5000); }
     try { const r = await bridge.abrirClaude(t); toast(r.app ? (r.rellena ? '🤖 Claude abierto con la petición: solo pulsa Enviar.' : '🤖 Claude abierto. Petición copiada: pulsa Ctrl+V y envía.') : '🌐 Se abrió la web de Claude. Petición copiada: pulsa Ctrl+V.', 8000); } catch (e) { await bridge.copy(t); toast('📋 Copiado. Abre Claude y pulsa Ctrl+V.', 6000); }

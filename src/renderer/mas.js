@@ -78,6 +78,30 @@ const Mas = (() => {
   // ------------------------------------------------------------------ Documentos
   const tam = b => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
   const icono = n => (/\.pdf$/i.test(n) ? '📕' : /\.(png|jpe?g|gif|webp|heic)$/i.test(n) ? '🖼️' : /\.(docx?|odt|txt)$/i.test(n) ? '📄' : /\.(xlsx?|csv)$/i.test(n) ? '📊' : '📎');
+  // Geocodifica un destino SIN confundir homónimos. Antes se cogía el primer resultado mundial de Open-Meteo para «Rust»: salía Rust (Sudáfrica)
+  // en lugar de Rust (Alemania), y con él el país, la moneda, el enchufe y el tiempo. Ahora se piden 10 candidatos y se elige:
+  // 1) el que coincide con el resto del texto del destino (región o país, p. ej. «Rust, Baden-Wurtemberg, Alemania»); 2) el más cercano al punto
+  // que ya conoce la app (ruta calculada o geocodificador con país preferente); 3) el más poblado de Europa; 4) el primero.
+  const nrmG = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  async function geoDestino(v, dest) {
+    const partes = String(dest || '').split(',').map(x => x.trim()).filter(Boolean), nombre = partes[0] || '';
+    let lst = [];
+    try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=10&language=es&name=' + encodeURIComponent(nombre)); lst = j.results || []; } catch (e) { /* sin red */ }
+    const conv = x => ({ latitude: x.latitude, longitude: x.longitude, country_code: x.country_code || '', country: x.country || '', name: x.name, admin1: x.admin1 });
+    if (lst.length) {
+      const resto = partes.slice(1).map(nrmG).filter(Boolean);
+      if (resto.length) { const m = lst.filter(x => resto.some(r => [x.admin1, x.admin2, x.admin3, x.country, x.country_code].filter(Boolean).some(a => { const n = nrmG(a); return n === r || n.includes(r) || r.includes(n); }))); if (m.length) return conv(m.sort((a, b) => (b.population || 0) - (a.population || 0))[0]); }
+      let ref = null;
+      const pr = v.ruta && (v.ruta.puntos || []).find(q => nrmG(q.etiqueta).startsWith(nrmG(nombre)));
+      if (pr && pr.lat != null) ref = { lat: +pr.lat, lon: +pr.lon };
+      if (!ref) { try { const g = await geocode(dest); ref = { lat: g.lat, lon: g.lon }; } catch (e) { /* sin punto de referencia */ } }
+      if (ref) { const c = lst.map(x => ({ x, d: distKm(ref, { lat: x.latitude, lon: x.longitude }) })).sort((a, b) => a.d - b.d)[0]; if (c && c.d < 150) return conv(c.x); }
+      const eur = lst.filter(x => x.longitude > -25 && x.longitude < 45 && x.latitude > 34 && x.latitude < 72);
+      return conv((eur.length ? eur : lst).sort((a, b) => (b.population || 0) - (a.population || 0))[0]);
+    }
+    try { const g = await geocode(dest); return { latitude: g.lat, longitude: g.lon, country_code: '', country: '', name: dest }; } catch (e) { return null; }
+  }
+
   // ------------------------------------------------------------------ ¿Necesito pasaporte? (ciudadano español; orientativo)
   const DNI_OK = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IS IT LV LI LT LU MT NL NO PL PT RO SK SI SE CH ES AD MC SM VA'.split(' ');
   const CONFIRMAR = 'AL ME RS BA MK XK MD UA GE'.split(' ');
@@ -102,7 +126,7 @@ const Mas = (() => {
     for (const d of dests) {
       let cc = '', nombre = '';
       const txt = d.split(',')[0].trim();
-      try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(txt)); const g = (j.results || [])[0]; if (g) { cc = g.country_code || ''; nombre = g.country || ''; } } catch (e) { /* sin red */ }
+      try { const g = await geoDestino(v, d); if (g) { cc = g.country_code || ''; nombre = g.country || ''; } } catch (e) { /* sin red */ }
       if (!cc && v.ambito !== 'internacional') { cc = 'ES'; nombre = 'España'; }
       const r = docPais(cc); filas.push({ d, nombre: nombre || NOMBRES[cc] || cc, r });
     }
@@ -149,8 +173,7 @@ const Mas = (() => {
   async function montarGuia(v) {
     montarDocsPais(v, 'docsPaisG');
     const dest = (v.destinos || []).find(Boolean), t = document.getElementById('guiaTiempo'), p = document.getElementById('guiaPais'); if (!dest) { if (t) t.innerHTML = '<span class="sub">Indica un destino.</span>'; if (p) p.innerHTML = ''; return; }
-    let geo = null; try { const j = await bridge.getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(dest.split(',')[0].trim())); geo = (j.results || [])[0]; } catch (e) { /* sin red */ }
-    if (!geo) { try { const g = await geocode(dest); geo = { latitude: g.lat, longitude: g.lon, country_code: '', name: dest }; } catch (e) { /* nada */ } }
+    const geo = await geoDestino(v, dest);
     // --- Tiempo
     if (t) {
       try {
@@ -236,6 +259,6 @@ const Mas = (() => {
     try { const f = await bridge.icsSave(construirIcs(v), v.nombre || 'viaje'); if (f) toast('📅 Calendario guardado. Ábrelo o impórtalo en Google Calendar/Outlook.', 6000); } catch (e) { toast('⚠️ ' + errMsg(e)); }
   };
 
-  return { tReservas, tDocs, tGuia, montarGuia, montarDocsPais, panelDocsPais, docPais, construirIcs, totalDe };
+  return { tReservas, tDocs, tGuia, montarGuia, montarDocsPais, panelDocsPais, geoDestino, docPais, construirIcs, totalDe };
 })();
 window.Mas = Mas;

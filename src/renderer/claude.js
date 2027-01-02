@@ -19,9 +19,13 @@ const ClaudeCopia = (() => {
     { k: 'comida', h: 'RESTAURANTES Y BARES', cat: 'comida', modo: 'persona', aplica: v => v.quiereComida !== false },
     { k: 'ideas', h: 'IDEAS DEL VIAJE TEMÁTICO', cat: 'actividad', modo: 'persona', aplica: v => !!(window.Temas && Temas.tema && Temas.tema(v)) },
     { k: 'cupones', h: 'CUPONES Y CHOLLOS', cat: null, aplica: () => true },
+    { k: 'seguro', h: 'SEGURO DE VIAJE', cat: 'seguro', modo: 'total', aplica: () => true, defOff: true },
+    { k: 'docs', h: 'DOCUMENTACIÓN Y REQUISITOS DE ENTRADA', cat: null, aplica: () => true, defOff: true },
     { k: 'extras', h: 'EXTRAS DE MI MATERIAL', cat: 'actividad', modo: 'total', aplica: () => false }
   ];
-  const seleccion = v => { const s = v.claudeSel || {}; return SECC.filter(x => x.aplica(v) && s[x.k] !== false); };
+  // Secciones normales: activas salvo que se desmarquen. «Seguro» y «Documentación»: apagadas salvo que se marquen (o se pidan en el cuestionario)
+  const activa = (v, x) => { const s = v.claudeSel || {}; return x.defOff ? s[x.k] === true : s[x.k] !== false; };
+  const seleccion = v => SECC.filter(x => x.aplica(v) && activa(v, x));
 
   // ---------- Texto de la petición
   const aeroTxt = (iata, ciudad) => {
@@ -45,6 +49,87 @@ const ClaudeCopia = (() => {
 ${ps.length > 1 ? ps.map(p => `  · ${p.destino}: ${p.noches ? p.noches + ' noches (' + fe(p.ida) + ' → ' + fe(p.vuelta) + ')' : 'solo de paso'}`).join('\n') + '\n' : ''}- Viajamos: ${Calc.txtGrupo(v)}, ${g.habs} habitación(es)
 - Transporte: ${Calc.txtTransportes(v)}${tema ? '\n- Temática: ' + tema.nombre : ''}${v.presupuestoMax ? '\n- Presupuesto máximo total: ' + v.presupuestoMax + ' €' : ''}${v.notas ? '\n- Notas: ' + v.notas : ''}${elegidos.length ? '\n- Ya elegido o reservado: ' + elegidos.map(i => i.concepto + (i.paradaNombre ? ' (' + i.paradaNombre + ')' : '')).slice(0, 12).join('; ') : ''}`;
   }
+
+
+  // ---------- Cuestionario detallado para ajustar la petición (se guarda en v.claudeQ y se añade a la petición como «MIS PREFERENCIAS»)
+  const SINO = { '': 'Indiferente', si: 'Sí', no: 'No' };
+  const Q = [
+    { t: '🎯 Prioridades', c: [
+      { k: 'prioridad', l: 'Qué pesa más al elegir', tipo: 'sel', o: { '': 'Equilibrado', precio: 'El precio más bajo', calidad: 'Buena calidad/precio', comodidad: 'Comodidad y cercanía', experiencia: 'Vivir la experiencia (lo mejor aunque cueste más)' } },
+      { k: 'ritmo', l: 'Ritmo del viaje', tipo: 'sel', o: { '': 'Indiferente', tranquilo: 'Tranquilo, pocas cosas al día', medio: 'Medio', intenso: 'Intenso, aprovechar cada día' } },
+      { k: 'imprescindibles', l: 'Lugares o actividades IMPRESCINDIBLES', tipo: 'txt', ph: 'Ej.: Europa-Park, Selva Negra, Triberg…' },
+      { k: 'evitar', l: 'Cosas que NO quiero', tipo: 'txt', ph: 'Ej.: madrugar mucho, multitudes, conducir de noche…' } ] },
+    { t: '🏨 Alojamiento', c: [
+      { k: 'presNoche', l: 'Precio máximo por noche (€)', tipo: 'num' },
+      { k: 'lugarPie', l: 'Quiero poder ir ANDANDO a…', tipo: 'inp', ph: 'Ej.: Europa-Park, Rust' },
+      { k: 'pieMax', l: 'Distancia máxima a pie', tipo: 'sel', o: { '': 'La menor posible', 500: 'Hasta 500 m', 1000: 'Hasta 1 km', 2000: 'Hasta 2 km', 3000: 'Hasta 3 km' } },
+      { k: 'cancel', l: 'Cancelación gratuita', tipo: 'sel', o: { '': 'Indiferente', si: 'Obligatoria', pref: 'Preferible' } },
+      { k: 'aloj', l: 'Debe tener', tipo: 'chk', o: { desayuno: 'Desayuno incluido', parking: 'Parking', cocina: 'Cocina', cuna: 'Cuna', aire: 'Aire acondicionado', comunicadas: 'Habitaciones comunicadas / familiar', lavadora: 'Lavadora' } } ] },
+    { t: '🎟️ Actividades y entradas', c: [
+      { k: 'entradas', l: 'Sobre las entradas', tipo: 'chk', o: { combinadas: 'Entradas combinadas o tarjeta turística', antelacion: 'Comprar con antelación (más baratas)', fast: 'Acceso rápido / sin colas', familiar: 'Tarifa familiar o infantil', parking: 'Incluir el parking o aparcamiento y su precio' } },
+      { k: 'horario', l: 'Horario preferido', tipo: 'sel', o: { '': 'Indiferente', madrugador: 'Madrugador (abrir y llegar pronto)', tranquilo: 'Tranquilo (salir tarde)' } } ] },
+    { t: '🚗 Transporte', c: [
+      { k: 'vuelos', l: 'Vuelos', tipo: 'chk', o: { directo: 'Solo directos', equipaje: 'Con maleta facturada', horario: 'Evitar horarios de madrugada', flex: 'Mirar ±3 días' } },
+      { k: 'cambio', l: 'Coche de alquiler: cambio', tipo: 'sel', o: { '': 'Indiferente', manual: 'Manual', auto: 'Automático' } },
+      { k: 'coche', l: 'Coche de alquiler', tipo: 'chk', o: { segundo: 'Segundo conductor', sillas: 'Sillas infantiles', fianza: 'Fianza baja o sin fianza', km: 'Kilometraje ilimitado' } },
+      { k: 'kmExtra', l: 'Km intermedios que estimo con el coche', tipo: 'num' } ] },
+    { t: '🍽️ Comidas y familia', c: [
+      { k: 'presComida', l: 'Presupuesto por persona en comida y cena (€)', tipo: 'num' },
+      { k: 'dietas', l: 'Alergias, dietas o gustos de la familia', tipo: 'txt', ph: 'Ej.: un niño no come picante; preferimos comida local…' },
+      { k: 'familia', l: 'Niños, movilidad o salud a tener en cuenta', tipo: 'txt', ph: 'Ej.: carrito, edades, altura mínima en atracciones…' } ] },
+    { t: '➕ Otras peticiones', c: [
+      { k: 'pideSeguro', l: 'Comparar seguros de viaje', tipo: 'chk1' },
+      { k: 'pideDocs', l: 'Decirme qué documentación y autorizaciones necesito (pasaporte, ETA…)', tipo: 'chk1' },
+      { k: 'notas', l: 'Cualquier otra cosa que deba saber', tipo: 'txt', ph: 'Lo que quieras añadir…' } ] }
+  ];
+  const valQ = (q, c) => {
+    const x = q[c.k];
+    if (c.tipo === 'chk') return (Array.isArray(x) ? x : []).map(k => c.o[k]).filter(Boolean).join(', ');
+    if (c.tipo === 'chk1') return x ? 'sí' : '';
+    if (c.tipo === 'sel') return x ? (c.o[x] || '') : '';
+    return String(x ?? '').trim();
+  };
+  function txtPreferencias(v) {
+    const q = v.claudeQ; if (!q) return '';
+    const lin = [];
+    for (const g of Q) for (const c of g.c) {
+      const x = valQ(q, c); if (!x || c.tipo === 'chk1' || (c.k === 'pieMax' && !q.lugarPie)) continue;
+      const sfx = c.k === 'presNoche' || c.k === 'presComida' ? ' €' : c.k === 'kmExtra' ? ' km' : '';
+      lin.push(`- ${c.l}: ${x}${sfx}`);
+    }
+    if (q.pideSeguro) lin.push('- Incluye la sección de SEGURO DE VIAJE.');
+    if (q.pideDocs) lin.push('- Incluye la sección de DOCUMENTACIÓN Y REQUISITOS DE ENTRADA.');
+    return lin.length ? `\n## MIS PREFERENCIAS PARA ESTA BÚSQUEDA (tenlas en cuenta en TODAS las secciones y prioriza según ellas)\n${lin.join('\n')}\n` : '';
+  }
+  ACT.ccCuestionario = () => {
+    const v = viaje(), q = Object.assign({ lugarPie: (v.refAloj && v.refAloj.texto) || '', kmExtra: v.kmExtra || '', presNoche: v.precioModo === 'rango' ? v.precioMax : '', prioridad: v.precioModo === 'calidad' ? 'calidad' : '' }, v.claudeQ || {});
+    const campo = c => {
+      const x = q[c.k], n = 'q_' + c.k;
+      if (c.tipo === 'sel') return `<div class="campo"><label class="titulo">${esc(c.l)}</label><select name="${n}">${Object.entries(c.o).map(([k, l]) => `<option value="${esc(k)}" ${String(x ?? '') === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
+      if (c.tipo === 'chk') return `<div class="campo completo"><label class="titulo">${esc(c.l)}</label><div class="chips">${Object.entries(c.o).map(([k, l]) => `<label class="chip"><input type="checkbox" name="${n}" value="${esc(k)}" ${(x || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div></div>`;
+      if (c.tipo === 'chk1') return `<div class="campo completo"><label class="chip"><input type="checkbox" name="${n}" ${x ? 'checked' : ''}>${esc(c.l)}</label></div>`;
+      if (c.tipo === 'txt') return `<div class="campo completo"><label class="titulo">${esc(c.l)}</label><textarea name="${n}" rows="2" placeholder="${esc(c.ph || '')}">${esc(x || '')}</textarea></div>`;
+      return `<div class="campo"><label class="titulo">${esc(c.l)}</label><input type="${c.tipo === 'num' ? 'number' : 'text'}" ${c.tipo === 'num' ? 'min="0" step="1"' : ''} name="${n}" value="${esc(x ?? '')}" placeholder="${esc(c.ph || '')}"></div>`;
+    };
+    const m = modal(`<h2>🧭 Cuestionario para ajustar la petición a Claude</h2><div class="sub">Responde solo lo que te importe; lo que dejes en blanco no se pide. Lo que marques se añade al texto que se envía a Claude y orienta TODAS las secciones.</div>
+      <form id="fCcQ" style="max-height:62vh;overflow:auto;margin-top:10px">${Q.map(g => `<h3 style="margin:14px 0 6px">${g.t}</h3><div class="form">${g.c.map(campo).join('')}</div>`).join('')}</form>
+      <div class="acciones" style="justify-content:flex-end;margin-top:12px"><button class="btn sec" data-r="0">Cancelar</button><button class="btn" data-r="1">💾 Guardar cuestionario</button></div>`);
+    m.querySelector('.modal').style.width = 'min(900px,95vw)';
+    m.querySelector('[data-r="0"]').onclick = () => m.remove();
+    m.querySelector('[data-r="1"]').onclick = async () => {
+      const f = m.querySelector('#fCcQ'), out = {};
+      for (const g of Q) for (const c of g.c) {
+        const els = [...f.querySelectorAll(`[name="q_${c.k}"]`)];
+        if (c.tipo === 'chk') out[c.k] = els.filter(e => e.checked).map(e => e.value);
+        else if (c.tipo === 'chk1') out[c.k] = !!(els[0] && els[0].checked);
+        else out[c.k] = els[0] ? els[0].value : '';
+      }
+      v.claudeQ = out; v.claudeSel = v.claudeSel || {};
+      v.claudeSel.seguro = !!out.pideSeguro; v.claudeSel.docs = !!out.pideDocs;
+      if (+out.kmExtra > 0) v.kmExtra = +out.kmExtra;
+      await guardar(); m.remove(); render(); toast('✅ Cuestionario guardado: se añadirá a la petición', 5000);
+    };
+  };
 
   const ENCARGO = {
     alojamiento(v) {
@@ -87,6 +172,14 @@ Compara Kayak, DiscoverCars, Rentalcars y agencias locales. Columnas: Opción (a
       const t = window.Temas && Temas.tema ? Temas.tema(v) : null;
       return `Ideas para un viaje temático${t ? ' de «' + t.nombre + '»' : ''} en ${(v.destinos || []).filter(Boolean).join(' y ')}, en mis fechas: eventos puntuales, rutas y visitas guiadas, lugares imprescindibles, locales temáticos y lo que cuentan viajeros en foros, redes y YouTube. Columnas: Opción | Qué es | Fecha o disponibilidad | Precio por persona (€) | Enlace de entradas.`;
     },
+    seguro(v) {
+      const g = Calc.grupo(v), dests = (v.destinos || []).filter(Boolean).join(' y ');
+      return `Compara seguros de viaje para ${Calc.txtGrupo(v)} a ${dests || 'mi destino'}, del ${fe(v.ida)} al ${fe(v.vuelta)} (${Calc.noches(v)} noches), saliendo de España como residente español${v.ambito === 'internacional' ? ' (viaje al extranjero)' : ''}. Mira aseguradoras y comparadores (IATI, Intermundial, Allianz, Mondial, Chapka, OCU, seguros de tarjeta o de banco que ya pueda tener). Cubre asistencia médica, cancelación, equipaje y repatriación${(v.items || []).some(i => i.cat === 'coche') ? ', y el alquiler de coche' : ''}. Columnas: Opción (aseguradora y plan) | Coberturas clave | Asistencia médica (€) | Cancelación | Franquicia o exclusiones | Precio total (€) para el grupo | Enlace.`;
+    },
+    docs(v) {
+      const dests = (v.destinos || []).filter(Boolean).join(' y ');
+      return `Dime qué documentación necesito para viajar a ${dests || 'mi destino'} siendo ciudadano ESPAÑOL con ${Calc.txtGrupo(v)} (menores incluidos): ¿basta el DNI o hace falta pasaporte? vigencia mínima, visado o autorización electrónica (ETIAS, ETA, ESTA, eTA…), su precio y dónde solicitarla, permiso de conducir internacional o requisitos de coche de alquiler, tarjeta sanitaria europea, vacunas y requisitos para menores. Fuentes oficiales (Ministerio de Exteriores, web del país). Columnas: Requisito | ¿Obligatorio? | Detalle | Coste (€) | Dónde tramitarlo | Enlace. Si un requisito es de pago y lo puedo añadir al presupuesto, di el importe total para todo el grupo.`;
+    },
     cupones(v) {
       const dests = (v.destinos || []).filter(Boolean), cods = (window.Conocidos && Conocidos.codigos()) || [], alo = (window.Conocidos && Conocidos.alojamientos(v)) || [];
       const elegidos = Calc.unicos((v.items || []).filter(i => ['alojamiento', 'actividad', 'comida', 'coche', 'vuelo', 'tren'].includes(i.cat) && i.estado !== 'opcion'));
@@ -101,7 +194,7 @@ CHOLLOS: busca (Viajeros Piratas, Chollometro viajes, Secret Flying, Skyscanner 
     return `Necesito tu ayuda para organizar este viaje. Busca en internet información ACTUAL y compruébala (hoy es ${hoyTxt()}). Es una sola petición con varias secciones; contéstalas todas.
 
 ${resumenViaje(v)}
-${(v.claudeSel || {}).material === false ? '' : (window.Material ? '\n' + Material.txtPeticion(v) + '\n' : '')}
+${txtPreferencias(v)}${(v.claudeSel || {}).material === false ? '' : (window.Material ? '\n' + Material.txtPeticion(v) + '\n' : '')}
 ## LO QUE NECESITO
 ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\n\n')}
 
@@ -118,7 +211,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
   }
 
   // ---------- Lectura de la respuesta de Claude
-  const TIPO_DE = [[/recomend/i, 'reco'], [/aloj/i, 'alojamiento'], [/vuelo/i, 'vuelos'], [/traslad/i, 'traslados'], [/coche|alquiler/i, 'coche'], [/actividad|entrada/i, 'actividades'], [/ruta|natur/i, 'naturaleza'], [/restaur|comida|bar/i, 'comida'], [/ideas|tem[aá]tic/i, 'ideas'], [/cup[oó]n|chollo|descuent/i, 'cupones'], [/extra|mi material/i, 'extras']];
+  const TIPO_DE = [[/recomend/i, 'reco'], [/seguro/i, 'seguro'], [/document|requisit|pasaporte|visado/i, 'docs'], [/aloj/i, 'alojamiento'], [/vuelo/i, 'vuelos'], [/traslad/i, 'traslados'], [/coche|alquiler/i, 'coche'], [/actividad|entrada/i, 'actividades'], [/ruta|natur/i, 'naturaleza'], [/restaur|comida|bar/i, 'comida'], [/ideas|tem[aá]tic/i, 'ideas'], [/cup[oó]n|chollo|descuent/i, 'cupones'], [/extra|mi material/i, 'extras']];
   const tipoDe = t => { for (const [re, k] of TIPO_DE) if (re.test(t)) return k; return null; };
   function parse(texto) {
     const L = String(texto || '').split(/\r?\n/), bloques = []; let tipo = null, titulo = '', sub = '', buf = [], i = 0;
@@ -199,7 +292,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
 
   function tab(v) {
     const sel = seleccion(v), r = R(v), dest = (v.destinos || []).filter(Boolean).join(', ');
-    const casillas = SECC.filter(s => s.aplica(v)).map(s => `<label class="chip ${(v.claudeSel || {})[s.k] === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="${s.k}" ${(v.claudeSel || {})[s.k] === false ? '' : 'checked'}>${s.h.charAt(0) + s.h.slice(1).toLowerCase()}</label>`).join('');
+    const casillas = SECC.filter(s => s.aplica(v)).map(s => `<label class="chip ${activa(v, s) ? 'on' : ''}"><input type="checkbox" data-act="ccSel" data-k="${s.k}" ${activa(v, s) ? 'checked' : ''}>${s.h.charAt(0) + s.h.slice(1).toLowerCase()}</label>`).join('');
     let res = '';
     if (r) {
       const bl = parse(r.texto); let ult = '';
@@ -213,7 +306,7 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     return `<div class="panel" style="border-color:var(--naranja)"><h3 style="margin-top:0">🤖 Pedir todo a Claude en una sola petición</h3>
       <div class="sub">La app junta lo que necesita tu viaje (${esc(dest || 'destino')}) en un solo texto. Se abre Claude de escritorio con la petición, tú envías, copias su respuesta y la pegas aquí: la app la convierte en opciones que puedes <b>elegir para el presupuesto</b>, con el enlace ya preparado para reservar.</div>
       <div style="margin:10px 0 4px"><b>Qué incluir</b></div><div class="chips">${casillas}${v.material || (v.apuntes || []).length ? `<label class="chip ${(v.claudeSel || {}).material === false ? '' : 'on'}"><input type="checkbox" data-act="ccSel" data-k="material" ${(v.claudeSel || {}).material === false ? '' : 'checked'}>📁 Mi material y apuntes (${(v.material ? v.material.archivos.length + ' archivos' : '') + (v.material && (v.apuntes || []).length ? ', ' : '') + ((v.apuntes || []).length ? v.apuntes.length + ' apuntes' : '')})</label>` : ''}</div>
-      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn" data-act="ccCopiar" data-abrir="1" ${sel.length ? '' : 'disabled'}>🤖 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" ${sel.length ? '' : 'disabled'}>Solo copiar</button><button class="btn sec" data-act="ccVer">👁 Ver el texto</button></div>
+      <div class="acciones" style="margin-top:12px;flex-wrap:wrap"><button class="btn sec" data-act="ccCuestionario">🧭 ${v.claudeQ ? 'Editar' : 'Rellenar'} cuestionario detallado${v.claudeQ ? ' ✓' : ''}</button><button class="btn" data-act="ccCopiar" data-abrir="1" ${sel.length ? '' : 'disabled'}>🤖 Copiar y abrir Claude</button><button class="btn borde" data-act="ccCopiar" ${sel.length ? '' : 'disabled'}>Solo copiar</button><button class="btn sec" data-act="ccVer">👁 Ver el texto</button></div>
       <div class="sub" style="font-size:12px;margin-top:6px">Si la petición cabe, se abre ya escrita; si es muy larga queda copiada y solo pulsas Ctrl+V en Claude. ¿Sin Claude? Usa las pestañas Alojamiento, Vuelos, Actividades… que buscan por tu cuenta con enlaces ya preparados.</div>
       <details style="margin-top:12px" ${r ? '' : 'open'}><summary style="cursor:pointer"><b>Respuesta de Claude</b>${r ? ' · guardada el ' + new Date(r.fecha).toLocaleString('es-ES') : ''}</summary>
         <textarea id="ccResp" rows="5" style="width:100%;margin-top:8px" placeholder="Pega aquí la respuesta completa de Claude…"></textarea>
@@ -267,7 +360,8 @@ ${sel.map((s, i) => `### Sección ${i + 1}: ${s.h}\n${ENCARGO[s.k](v)}`).join('\
     v.items = (v.items || []).filter(x => x.id !== id); delete r.anadidos[key]; await guardar(); render();
   };
 
-  const pista = () => `<div class="info" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">🤖 <span>¿Prefieres que Claude lo busque todo de una vez? Pídeselo en una sola petición.</span> <button class="btn sec peq" data-act="ccIr">Abrir «Pedir a Claude»</button></div>`;
+  // Un solo sitio para pedir cosas a Claude (pestaña «Pedir a Claude»): ya no hay avisos ni botones sueltos en las demás pestañas
+  const pista = () => '';
   return { tab, pista, md: mdTexto, peticion, peticionChollos, seccionGuardada, parse, itemDeFila, parseEur, SECC };
 })();
 window.ClaudeCopia = ClaudeCopia;

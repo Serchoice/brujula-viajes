@@ -95,11 +95,11 @@ function vInicio() {
       <div style="margin-top:10px" class="precio">${Calc.eur(b.total)} <span class="sub" style="font-size:12px;font-weight:400">estimado</span></div></div>`;
   }).join('');
   return `<div class="cabecera"><div><h1>Mis viajes</h1><div class="sub">Organiza tus escapadas, compara precios y genera informes.</div></div>
-    <div class="acciones"><button class="btn" data-act="nuevo">➕ Nuevo viaje</button><button class="btn sec" data-act="chollosClaude" title="Copia una petición para Claude con chollos e ideas de destino">🔥 Chollos e ideas (Claude)</button></div></div>
+    <div class="acciones"><button class="btn" data-act="nuevo">➕ Nuevo viaje</button></div></div>
     ${vs.length ? `<div class="tarjetas">${tarjetas}</div>` : `<div class="vacio">
       <svg width="90" height="90" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="#F54E24" stroke-width="3"/><path d="M32 10 L39 32 L32 54 L25 32 Z" fill="#F54E24"/></svg>
       <h2>Aún no tienes viajes</h2><p>Crea tu primer viaje respondiendo al cuestionario, o pídele a Claude chollos e ideas si aún no sabes a dónde ir.</p>
-      <div class="acciones" style="justify-content:center"><button class="btn" data-act="nuevo">➕ Crear mi primer viaje</button><button class="btn sec" data-act="chollosClaude">🔥 Chollos e ideas (Claude)</button></div></div>`}`;
+      <div class="acciones" style="justify-content:center"><button class="btn" data-act="nuevo">➕ Crear mi primer viaje</button></div></div>`}`;
 }
 ACT.nuevo = () => nuevoViaje();
 
